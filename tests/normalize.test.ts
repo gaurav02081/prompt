@@ -25,7 +25,7 @@ describe("honesty guards", () => {
     expect(normalizeChat("oops", known)).toMatchObject({ confidence: "thin", revision: null });
   });
   it("only accepts valid revisions", () => {
-    const ok = normalizeChat({ answer: "a", evidence: ["E1"], revision: { kind: "patterns", index: 0, insight: { title: "new", evidence: ["E1", "E2"] } } }, known);
+    const ok = normalizeChat({ verdict: "revised", answer: "a", evidence: ["E1"], revision: { kind: "patterns", index: 0, insight: { title: "new", evidence: ["E1", "E2"] } } }, known);
     expect(ok.revision?.insight.title).toBe("new");
     const bad = normalizeChat({ answer: "a", revision: { kind: "hack", index: 0, insight: { title: "x" } } }, known);
     expect(bad.revision).toBeNull();

@@ -5,17 +5,43 @@
 
 YearWise is a GenAI assistant that turns a person's or a team's year into an honest, insight-rich reflection. You bring whatever you have — journal notes, calendar exports, expense or activity CSVs, project logs, retrospectives — and Gemini finds the patterns, turning points and blind spots. Every insight is tied to specific evidence records, and the app says plainly when the evidence is thin.
 
+## What's inside
+
+- **macOS-style interface**: lock-screen login, menu bar, a window with traffic lights, a Finder-like sidebar and a magnifying Dock.
+- **Dashboard** (Recharts): KPI tiles, an energy-vs-activity chart, insight-confidence donut, evidence sources, recurring themes and a turning-point timeline.
+- **Year Wrapped**: Spotify-Wrapped-style story slides built only from public data.
+- **English, हिंदी and Hinglish** output for every AI step, plus 🎤 voice questions (Web Speech API).
+- **MCP server** at `/api/mcp`, so AI agents (Claude Desktop, Cursor and others) can use YearWise as tools.
+
 ## Connected workflow
 
 1. **Your data** — upload `.txt/.md/.csv/.ics/.json` or paste notes. Each row/paragraph/event becomes an evidence record (`E1`, `E2`, …) with a date. Mark any record **Private**. Choose a personal or team review. "Load a sample year" fills realistic demo data.
 2. **Insights** — headline, summary, monthly energy chart, patterns, turning points, blind spots and "what this review can't see". Each card shows a confidence badge and expandable source records.
-3. **Ask & challenge** — ask anything ("Which months drained me most, and why?"). Answers cite records. Push back on a conclusion and YearWise either defends it with evidence or proposes a revision you can apply to your insights.
+3. **Ask & challenge** — ask anything ("Which months drained me most, and why?") by typing or by voice. Answers cite records. Challenge a conclusion and YearWise re-checks the evidence and returns one verdict: **revised** (apply the new insight), **kept** (with the evidence why) or **withdrawn** (remove it).
 4. **Next-year plan** — a realistic quarter-by-quarter plan, each action tied to evidence, plus "stop doing" and "how this plan could fail".
-5. **Shareable story** — a public year-in-review in the tone you pick. Private records and insights that use them are removed **before** anything is sent to the model.
+5. **Shareable story + Wrapped** — a public year-in-review in the tone you pick (copy or download as .md), and animated Wrapped slides. Private records, whole private sources, hidden insights and a **private words** list are removed or masked **before** anything is sent to the model, and masked again on the way out.
 
 ## GenAI services used
 
-- **Google Gemini API** (`gemini-3.5-flash-lite`, via the Generative Language REST API, JSON output mode) powers analysis, Q&A with revisions, planning and story writing. Prompts live in `src/lib/prompts.ts`.
+- **Google Gemini API** (`gemini-3.5-flash-lite` with automatic fallback to other Gemini Flash models, via the Generative Language REST API in JSON mode) powers analysis, Q&A and challenge verdicts, planning and story writing, in English, Hindi or Hinglish. Prompts live in `src/lib/prompts.ts`; the shared service layer is `src/lib/service.ts`.
+- **Model Context Protocol (MCP)**: `/api/mcp` is a remote MCP server (Streamable HTTP) built with the open-source [`mcp-handler`](https://github.com/vercel/mcp-handler) and `@modelcontextprotocol/server`. Tools: `parse_records`, `analyze_year`, `ask_year` and `write_public_story`.
+
+### Connect an AI agent over MCP
+
+```json
+{
+  "yearwise": {
+    "url": "https://promptwars-hello.vercel.app/api/mcp",
+    "headers": { "Authorization": "Bearer yearwise-mcp-demo-2026" }
+  }
+}
+```
+
+This demo token is public and rate limited for reviewers.
+
+## Open-source building blocks
+
+Next.js, React, Tailwind CSS, Recharts (charts), mcp-handler and the MCP TypeScript SDK (agent tools), Zod (tool schemas) and Vitest (tests).
 
 ## Honesty, privacy and security by design
 
@@ -35,7 +61,7 @@ Skip link, labelled form fields, `aria-live` status updates, `role="alert"` erro
 npm install
 cp .env.example .env.local   # add your GEMINI_API_KEY
 npm run dev
-npm test                     # 20 unit tests (parsing, privacy, honesty guards, auth)
+npm test                     # 30 unit tests (parsing, privacy, redaction, verdicts, dashboard, Wrapped, auth)
 ```
 
-Stack: Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4, Vitest. Deployed on Vercel.
+Stack: Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4, Recharts, mcp-handler, Vitest. Deployed on Vercel.

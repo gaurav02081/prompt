@@ -1,16 +1,12 @@
 import { NextResponse } from "next/server";
-import { bad, parseEntries, parseMode, protectedRoute } from "@/lib/api";
-import { generateJson } from "@/lib/gemini";
-import { normalizeAnalysis } from "@/lib/normalize";
-import { analyzePrompt } from "@/lib/prompts";
+import { bad, parseEntries, parseLang, parseMode, protectedRoute } from "@/lib/api";
+import { analyzeYear } from "@/lib/service";
 
 export const maxDuration = 120;
 
 export const POST = protectedRoute(async (body) => {
   const entries = parseEntries(body.entries);
   if (!entries) return bad("Add at least one record (max 400) before analysing.");
-  // Private records are still analysed for the user's own eyes; they are only stripped from the shareable story.
-  const { system, user } = analyzePrompt(entries, parseMode(body.mode));
-  const raw = await generateJson(system, user, 0.3);
-  return NextResponse.json({ analysis: normalizeAnalysis(raw, new Set(entries.map((e) => e.id))) });
+  // Private records are analysed for the user's own eyes only; they are stripped from the shareable story.
+  return NextResponse.json({ analysis: await analyzeYear(entries, parseMode(body.mode), parseLang(body.lang)) });
 });

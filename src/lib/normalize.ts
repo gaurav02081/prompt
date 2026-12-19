@@ -1,7 +1,8 @@
-import type { Analysis, ChatReply, Confidence, Insight, InsightKind, MonthScore, Plan, Story } from "./types";
+import type { Analysis, ChatReply, Confidence, Insight, InsightKind, MonthScore, Plan, Story, Verdict } from "./types";
 
 const CONF: Confidence[] = ["strong", "moderate", "thin"];
 const KINDS: InsightKind[] = ["patterns", "turningPoints", "blindSpots"];
+const VERDICTS: Verdict[] = ["answer", "revised", "kept", "withdrawn"];
 
 const str = (v: unknown, max = 1200): string => (typeof v === "string" ? v.trim().slice(0, max) : "");
 const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
@@ -64,10 +65,21 @@ export function normalizeChat(raw: unknown, known: Set<string>): ChatReply {
   if (evidence.length === 0) confidence = "thin";
   const rev = obj(o.revision);
   const kind = rev.kind as InsightKind;
-  const insight = normalizeInsight(rev.insight, known);
   const index = Number(rev.index);
-  const revision = KINDS.includes(kind) && insight && Number.isInteger(index) ? { kind, index, insight } : null;
-  return { answer: str(o.answer, 3000) || "I couldn't form an answer from your data.", evidence, confidence, revision };
+  const target = KINDS.includes(kind) && Number.isInteger(index) && index >= 0 ? { kind, index } : null;
+  const insight = normalizeInsight(rev.insight, known);
+  let verdict: Verdict = VERDICTS.includes(o.verdict as Verdict) ? (o.verdict as Verdict) : "answer";
+  // A verdict is only kept when it carries what it needs; otherwise it degrades to a plain answer.
+  if (verdict === "revised" && !(target && insight)) verdict = "answer";
+  if ((verdict === "withdrawn" || verdict === "kept") && !target) verdict = "answer";
+  return {
+    verdict,
+    answer: str(o.answer, 3000) || "I couldn't form an answer from your data.",
+    evidence,
+    confidence,
+    revision: verdict === "revised" && target && insight ? { ...target, insight } : null,
+    withdraw: verdict === "withdrawn" && target ? target : null,
+  };
 }
 
 export function normalizePlan(raw: unknown, known: Set<string>): Plan {

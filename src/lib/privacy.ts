@@ -23,3 +23,26 @@ export function redactAnalysis(analysis: Analysis, entries: Entry[]): Analysis {
     blindSpots: keep(analysis.blindSpots),
   };
 }
+
+const MASK = "[private]";
+
+/** Cleans a user-supplied list of private words/phrases (trimmed, de-duplicated, max 50). */
+export function cleanPrivateWords(v: unknown): string[] {
+  if (!Array.isArray(v)) return [];
+  return [...new Set(v.filter((w): w is string => typeof w === "string").map((w) => w.trim()).filter((w) => w.length >= 2))].slice(0, 50);
+}
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** Masks every private word/phrase (case-insensitive, whole-word) in a piece of text. */
+export function redactText(text: string, words: string[]): string {
+  if (words.length === 0) return text;
+  const pattern = new RegExp(`\\b(${words.map(escapeRegExp).join("|")})\\b`, "gi");
+  return text.replace(pattern, MASK);
+}
+
+export function redactEntries(entries: Entry[], words: string[]): Entry[] {
+  return entries.map((e) => ({ ...e, text: redactText(e.text, words) }));
+}

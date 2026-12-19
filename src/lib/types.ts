@@ -42,11 +42,15 @@ export interface ChatMessage {
   text: string;
 }
 
+export type Verdict = "answer" | "revised" | "kept" | "withdrawn";
+
 export interface ChatReply {
+  verdict: Verdict;
   answer: string;
   evidence: string[];
   confidence: Confidence;
   revision: { kind: InsightKind; index: number; insight: Insight } | null;
+  withdraw: { kind: InsightKind; index: number } | null;
 }
 
 export interface PlanAction {
@@ -69,3 +73,5 @@ export interface Story {
 }
 
 export type Mode = "personal" | "team";
+
+export type Language = "en" | "hi" | "hinglish";

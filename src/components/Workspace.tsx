@@ -3,7 +3,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { buildEntries } from "@/lib/parse";
 import { SAMPLE_DOCS, SAMPLE_PRIVATE_MATCHES } from "@/lib/sample";
-import type { Analysis, ChatMessage, ChatReply, Entry, Insight, InsightKind, Mode, Plan, Story } from "@/lib/types";
+import type { Analysis, ChatMessage, ChatReply, Entry, Insight, InsightKind, Language, Mode, Plan, Story } from "@/lib/types";
+import { computeStats } from "@/lib/dashboard";
+import Dashboard from "./Dashboard";
+import VoiceButton from "./VoiceButton";
+import Wrapped, { buildSlides } from "./Wrapped";
 import { Button, Card, ConfidenceBadge, EvidenceList } from "./ui";
 import { useClock } from "./useClock";
 
@@ -50,6 +54,9 @@ export default function Workspace({ user }: { user: string }) {
   const [plan, setPlan] = useState<Plan | null>(null);
   const [tone, setTone] = useState("warm and reflective");
   const [story, setStory] = useState<Story | null>(null);
+  const [lang, setLang] = useState<Language>("en");
+  const [privateWords, setPrivateWords] = useState("");
+  const [showWrapped, setShowWrapped] = useState(false);
   const [excluded, setExcluded] = useState(0);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
@@ -69,7 +76,7 @@ export default function Workspace({ user }: { user: string }) {
       if (saved) {
         // Restoring browser-only state after mount (localStorage is unavailable during SSR).
         // eslint-disable-next-line react-hooks/set-state-in-effect
-        setMode(saved.mode ?? "personal"); setDocs(saved.docs ?? []); setEntries(saved.entries ?? []);
+        setMode(saved.mode ?? "personal"); setLang(saved.lang ?? "en"); setPrivateWords(saved.privateWords ?? ""); setDocs(saved.docs ?? []); setEntries(saved.entries ?? []);
         setAnalysis(saved.analysis ?? null); setChat(saved.chat ?? []); setPlan(saved.plan ?? null); setStory(saved.story ?? null);
       }
     } catch { /* ignore corrupt state */ }
@@ -79,8 +86,8 @@ export default function Workspace({ user }: { user: string }) {
   useEffect(() => {
     // Only save after the saved state has been restored, so the first render never wipes it.
     if (!hydrated) return;
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ mode, docs, entries, analysis, chat, plan, story }));
-  }, [hydrated, mode, docs, entries, analysis, chat, plan, story]);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ mode, lang, privateWords, docs, entries, analysis, chat, plan, story }));
+  }, [hydrated, mode, lang, privateWords, docs, entries, analysis, chat, plan, story]);
 
   function go(next: Step) {
     setStep(next);
@@ -135,7 +142,7 @@ export default function Workspace({ user }: { user: string }) {
   }
 
   async function analyze() {
-    const res = await run("Analysing your year", () => post<{ analysis: Analysis }>("/api/analyze", { entries, mode }));
+    const res = await run("Analysing your year", () => post<{ analysis: Analysis }>("/api/analyze", { entries, mode, lang }));
     if (res) { setAnalysis(res.analysis); setPlan(null); setStory(null); go("insights"); }
   }
 
@@ -144,7 +151,7 @@ export default function Workspace({ user }: { user: string }) {
     const history = chat.map(({ role, text }) => ({ role, text }));
     setChat((c) => [...c, { role: "user", text: q }]);
     setQuestion("");
-    const res = await run("Thinking", () => post<{ reply: ChatReply }>("/api/chat", { entries, analysis, history, question: q, mode }));
+    const res = await run("Thinking", () => post<{ reply: ChatReply }>("/api/chat", { entries, analysis, history, question: q, mode, lang }));
     if (res) setChat((c) => [...c, { role: "assistant", text: res.reply.answer, reply: res.reply }]);
   }
 
@@ -172,13 +179,39 @@ export default function Workspace({ user }: { user: string }) {
   }
 
   async function makePlan() {
-    const res = await run("Building your plan", () => post<{ plan: Plan }>("/api/plan", { entries, analysis, goals, mode }));
+    const res = await run("Building your plan", () => post<{ plan: Plan }>("/api/plan", { entries, analysis, goals, mode, lang }));
     if (res) setPlan(res.plan);
   }
 
   async function makeStory() {
-    const res = await run("Writing your story", () => post<{ story: Story; excluded: number }>("/api/story", { entries, analysis, tone, mode }));
+    const res = await run("Writing your story", () => post<{ story: Story; excluded: number }>("/api/story", { entries, analysis, tone, mode, lang, privateWords: wordList }));
     if (res) { setStory(res.story); setExcluded(res.excluded); }
+  }
+
+  function withdrawInsight(turnIndex: number) {
+    const w = chat[turnIndex]?.reply?.withdraw;
+    if (!w || !analysis) return;
+    const removed = analysis[w.kind][w.index];
+    setAnalysis({ ...analysis, [w.kind]: analysis[w.kind].filter((_, i) => i !== w.index) });
+    setChat((c) => c.map((t, i) => (i === turnIndex ? { ...t, applied: true } : t)));
+    setPlan(null); setStory(null);
+    setStatus(removed ? `Withdrew "${removed.title}".` : "Insight withdrawn.");
+  }
+
+  function toggleSourcePrivate(source: string) {
+    const all = entries.filter((e) => e.source === source).every((e) => e.private);
+    setEntries((list) => list.map((e) => (e.source === source ? { ...e, private: !all } : e)));
+    setStory(null);
+  }
+
+  function downloadStory() {
+    if (!story) return;
+    const md = [`# ${story.title}`, "", ...story.paragraphs.flatMap((p) => [p, ""]), "## Highlights", ...story.highlights.map((h) => `- ${h}`), "", "_Made with YearWise_"].join("\n");
+    const url = URL.createObjectURL(new Blob([md], { type: "text/markdown" }));
+    const a = document.createElement("a");
+    a.href = url; a.download = "my-year-in-review.md"; a.click();
+    URL.revokeObjectURL(url);
+    setStatus("Story downloaded.");
   }
 
   async function copyStory() {
@@ -200,12 +233,14 @@ export default function Workspace({ user }: { user: string }) {
 
   const shownEntries = filter ? entries.filter((e) => `${e.id} ${e.text} ${e.source}`.toLowerCase().includes(filter.toLowerCase())) : entries;
   const locked = (s: Step) => s !== "data" && !analysis;
+  const wordList = privateWords.split(",").map((w) => w.trim()).filter((w) => w.length >= 2);
+  const stats = useMemo(() => computeStats(entries, analysis), [entries, analysis]);
 
   const current = STEPS.find((s) => s.id === step)!;
   const clock = now ? now.toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "";
 
   return (
-    <div className="min-h-screen">
+    <div className="min-h-screen md:h-screen md:overflow-hidden">
       {/* macOS-style menu bar */}
       <header className="glass-strong fixed inset-x-0 top-0 z-40 flex h-7 items-center justify-between border-x-0 border-t-0 px-4 text-[13px]">
         <div className="flex items-center gap-4">
@@ -213,6 +248,12 @@ export default function Workspace({ user }: { user: string }) {
           <span className="font-bold">YearWise</span>
           <span className="hidden text-white/80 sm:inline">{current.label}</span>
           <span className="hidden text-white/60 md:inline">Powered by Gemini</span>
+          <label htmlFor="lang" className="sr-only">AI output language</label>
+          <select id="lang" value={lang} onChange={(e) => setLang(e.target.value as Language)} className="rounded bg-white/10 px-1.5 py-0.5 text-[12px] hover:bg-white/20">
+            <option value="en">🌐 English</option>
+            <option value="hi">🇮🇳 हिंदी</option>
+            <option value="hinglish">💬 Hinglish</option>
+          </select>
         </div>
         <div className="flex items-center gap-4 text-white/85">
           <span className="hidden sm:inline" title="Records loaded">📄 {entries.length}</span>
@@ -224,7 +265,7 @@ export default function Workspace({ user }: { user: string }) {
       </header>
 
       <div className="px-2 pb-32 pt-11 md:px-8">
-        <div className="window-in glass window-shadow mx-auto flex h-[calc(100vh-10.5rem)] min-h-[520px] max-w-6xl flex-col overflow-hidden rounded-xl">
+        <div className="window-in glass window-shadow mx-auto flex h-[calc(100dvh-10rem)] min-h-[380px] max-w-6xl flex-col overflow-hidden rounded-xl">
           {/* Title bar with traffic lights */}
           <div className="relative flex h-11 shrink-0 items-center border-b border-white/10 bg-white/[0.04] px-4">
             <div className="traffic flex items-center gap-2">
@@ -310,6 +351,32 @@ export default function Workspace({ user }: { user: string }) {
                     ))}
                   </fieldset>
                 </div>
+                <div className="mt-4 grid gap-4 md:grid-cols-2">
+                  <div>
+                    <h3 className="text-sm font-semibold">Sources</h3>
+                    <ul className="mt-2 space-y-1.5">
+                      {[...new Set(entries.map((e) => e.source))].map((src) => {
+                        const list = entries.filter((e) => e.source === src);
+                        const allPrivate = list.every((e) => e.private);
+                        return (
+                          <li key={src} className="flex items-center justify-between gap-2 rounded-lg bg-black/25 px-3 py-1.5 text-sm">
+                            <span>📄 {src} <span className="text-white/50">· {list.length}</span></span>
+                            <button type="button" onClick={() => toggleSourcePrivate(src)} aria-pressed={allPrivate}
+                              className={`rounded-full px-2.5 py-0.5 text-xs ${allPrivate ? "bg-[#ff453a]/30 text-[#ffb3ad]" : "bg-white/10 hover:bg-white/20"}`}>
+                              {allPrivate ? "🔒 Private source" : "Make source private"}
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                  <div>
+                    <label htmlFor="pwords" className="text-sm font-semibold">Private words (comma-separated)</label>
+                    <p className="text-xs text-white/55">Names, places or topics to mask as [private] in the shareable story.</p>
+                    <input id="pwords" value={privateWords} onChange={(e) => { setPrivateWords(e.target.value); setStory(null); }} placeholder="Priya, therapy, Goa"
+                      className="mt-1.5 w-full rounded-lg border border-white/15 bg-black/25 px-3 py-2 text-sm" />
+                  </div>
+                </div>
                 <label htmlFor="filter" className="sr-only">Filter records</label>
                 <input id="filter" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filter records…"
                   className="mt-3 w-full rounded-lg border border-white/15 bg-black/25 px-3 py-2 text-sm" />
@@ -346,22 +413,12 @@ export default function Workspace({ user }: { user: string }) {
             <h1 id="h-ins" ref={headingRef} tabIndex={-1} className="text-2xl font-bold">{analysis.headline}</h1>
             <p className="max-w-3xl text-white/80">{analysis.summary}</p>
 
+            <Dashboard stats={stats} analysis={analysis} />
+
             {analysis.months.length > 0 && (
-              <Card>
-                <h2 className="font-semibold">Energy by month</h2>
-                <p className="text-sm text-white/60">−5 draining · +5 energising. Expand a month for the evidence.</p>
-                <div className="mt-4 flex h-40 items-center gap-2" aria-hidden="true">
-                  {analysis.months.map((m) => (
-                    <div key={m.month} className="flex h-full flex-1 flex-col items-center justify-center">
-                      <div className="flex h-1/2 w-full items-end">{m.energy > 0 && <div className="w-full rounded-t bg-emerald-400" style={{ height: `${m.energy * 20}%` }} />}</div>
-                      <div className="flex h-1/2 w-full items-start border-t border-white/25">{m.energy < 0 && <div className="w-full rounded-b bg-rose-400" style={{ height: `${-m.energy * 20}%` }} />}</div>
-                    </div>
-                  ))}
-                </div>
-                <div className="mt-1 flex gap-2 text-center text-xs text-white/60" aria-hidden="true">
-                  {analysis.months.map((m) => <span key={m.month} className="flex-1">{m.month.slice(5)}</span>)}
-                </div>
-                <ul className="mt-4 grid gap-2 sm:grid-cols-2">
+              <details className="rounded-xl border border-white/10 bg-white/[0.06] p-4">
+                <summary className="cursor-pointer font-semibold">Month-by-month notes with evidence</summary>
+                <ul className="mt-3 grid gap-2 sm:grid-cols-2">
                   {analysis.months.map((m) => (
                     <li key={m.month} className="rounded-lg bg-black/25 p-3 text-sm">
                       <strong>{m.month}</strong> · energy {m.energy > 0 ? `+${m.energy}` : m.energy} — {m.note}
@@ -369,7 +426,7 @@ export default function Workspace({ user }: { user: string }) {
                     </li>
                   ))}
                 </ul>
-              </Card>
+              </details>
             )}
 
             {(Object.keys(KIND_LABEL) as InsightKind[]).map((kind) => (
@@ -424,8 +481,21 @@ export default function Workspace({ user }: { user: string }) {
                   <p className="mt-1 whitespace-pre-wrap">{t.text}</p>
                   {t.reply && (
                     <>
-                      <div className="mt-2"><ConfidenceBadge value={t.reply.confidence} /></div>
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        <ConfidenceBadge value={t.reply.confidence} />
+                        {t.reply.verdict !== "answer" && (
+                          <span className={`rounded-full border px-2 py-0.5 text-xs font-medium ${t.reply.verdict === "revised" ? "border-emerald-400/40 bg-emerald-400/15 text-emerald-200" : t.reply.verdict === "kept" ? "border-sky-400/40 bg-sky-400/15 text-sky-200" : "border-rose-400/40 bg-rose-400/15 text-rose-200"}`}>
+                            {t.reply.verdict === "revised" ? "✏️ Revised" : t.reply.verdict === "kept" ? "🛡️ Kept — evidence holds" : "🗑️ Withdrawn"}
+                          </span>
+                        )}
+                      </div>
                       <EvidenceList ids={t.reply.evidence} lookup={lookup} />
+                      {t.reply.withdraw && (
+                        <div className="mt-3 rounded-lg border border-rose-500/40 bg-rose-500/10 p-3 text-sm">
+                          <p><strong>YearWise withdrew</strong> “{analysis[t.reply.withdraw.kind][t.reply.withdraw.index]?.title ?? "this insight"}” from {KIND_LABEL[t.reply.withdraw.kind]}.</p>
+                          <Button className="mt-2" onClick={() => withdrawInsight(i)} disabled={t.applied}>{t.applied ? "Removed ✓" : "Remove from my insights"}</Button>
+                        </div>
+                      )}
                       {t.reply.revision && (
                         <div className="mt-3 rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-3 text-sm">
                           <p><strong>Proposed revision</strong> to {KIND_LABEL[t.reply.revision.kind]}: “{t.reply.revision.insight.title}”</p>
@@ -443,6 +513,7 @@ export default function Workspace({ user }: { user: string }) {
               <label htmlFor="q" className="sr-only">Your question</label>
               <input id="q" value={question} onChange={(e) => setQuestion(e.target.value)} placeholder="Which months drained me most, and why?"
                 className="flex-1 rounded-lg border border-white/15 bg-black/25 px-3 py-2" maxLength={1000} />
+              <VoiceButton lang={lang} onText={(text) => setQuestion((q) => (q ? `${q} ${text}` : text))} />
               <Button type="submit" disabled={!question.trim() || busy !== null}>Ask</Button>
             </form>
           </section>
@@ -489,9 +560,18 @@ export default function Workspace({ user }: { user: string }) {
         {step === "story" && analysis && (
           <section aria-labelledby="h-story" className="space-y-4">
             <h1 id="h-story" ref={headingRef} tabIndex={-1} className="text-2xl font-bold">Your shareable year-in-review</h1>
+            <button type="button" onClick={() => setShowWrapped(true)}
+              className="group flex w-full items-center justify-between gap-4 rounded-2xl bg-gradient-to-r from-[#1db954] via-[#ff416c] to-[#8e2de2] p-5 text-left shadow-xl transition hover:brightness-110">
+              <span>
+                <span className="block text-sm font-bold uppercase tracking-wider text-white/85">New</span>
+                <span className="block text-2xl font-black">Play your Year Wrapped ▶</span>
+                <span className="block text-sm text-white/85">Story-style slides of your year, built only from public data.</span>
+              </span>
+              <span aria-hidden="true" className="text-5xl transition group-hover:scale-110">🎧</span>
+            </button>
             <Card>
               <p className="text-sm text-white/80">
-                Private records ({privateCount}) and any insight you hid or that relies on private records are removed <strong>before</strong> anything is sent to the AI, so they cannot leak into the story.
+                Private records ({privateCount}) and any insight you hid or that relies on private records are removed <strong>before</strong> anything is sent to the AI, so they cannot leak into the story. {wordList.length > 0 && <>Private words masked: <strong>{wordList.join(", ")}</strong>.</>}
               </p>
               <label htmlFor="tone" className="mt-3 block text-sm font-medium">Tone</label>
               <select id="tone" value={tone} onChange={(e) => setTone(e.target.value)} className="mt-1 rounded-lg border border-white/15 bg-black/25 px-3 py-2 text-sm">
@@ -508,7 +588,10 @@ export default function Workspace({ user }: { user: string }) {
                 {story.paragraphs.map((p, i) => <p key={i} className="text-white/90">{p}</p>)}
                 <ul className="list-disc pl-5 text-white/80">{story.highlights.map((h) => <li key={h}>{h}</li>)}</ul>
                 <p className="text-xs text-white/45">{excluded} private record{excluded === 1 ? "" : "s"} excluded from this story.</p>
-                <Button variant="ghost" onClick={copyStory}>Copy story</Button>
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="ghost" onClick={copyStory}>Copy story</Button>
+                  <Button variant="ghost" onClick={downloadStory}>Download .md</Button>
+                </div>
               </Card>
             )}
           </section>
@@ -518,6 +601,10 @@ export default function Workspace({ user }: { user: string }) {
           </div>
         </div>
       </div>
+
+      {showWrapped && analysis && (
+        <Wrapped slides={buildSlides(entries, analysis, story, plan, wordList)} onClose={() => setShowWrapped(false)} />
+      )}
 
       {/* Dock */}
       <nav aria-label="Dock" className="fixed inset-x-0 bottom-3 z-40 flex justify-center px-2">

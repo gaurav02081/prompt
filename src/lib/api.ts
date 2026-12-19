@@ -3,8 +3,9 @@ import { cookies } from "next/headers";
 import { NextResponse, connection } from "next/server";
 import { SESSION_COOKIE, verifySession } from "./auth";
 import { GeminiError } from "./gemini";
+import { NothingToShareError } from "./service";
 import { MAX_ENTRIES, MAX_ENTRY_CHARS } from "./parse";
-import type { Entry, Mode } from "./types";
+import type { Entry, Language, Mode } from "./types";
 
 const hits = new Map<string, number[]>();
 const WINDOW_MS = 60_000;
@@ -48,6 +49,7 @@ export function parseEntries(v: unknown): Entry[] | null {
 }
 
 export const parseMode = (v: unknown): Mode => (v === "team" ? "team" : "personal");
+export const parseLang = (v: unknown): Language => (v === "hi" || v === "hinglish" ? v : "en");
 
 /** Wraps a route handler with auth, JSON parsing, rate limiting and error mapping. */
 export function protectedRoute(handler: (body: Record<string, unknown>) => Promise<NextResponse>) {
@@ -65,6 +67,7 @@ export function protectedRoute(handler: (body: Record<string, unknown>) => Promi
       return await handler(body);
     } catch (err) {
       if (err instanceof GeminiError) return bad(err.message, err.status);
+      if (err instanceof NothingToShareError) return bad(err.message);
       console.error(err);
       return bad("Something went wrong on our side.", 500);
     }
