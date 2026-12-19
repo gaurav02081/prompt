@@ -1,3 +1,7 @@
+import type { Category } from "./categories";
+
+export type { Category } from "./categories";
+
 export type Confidence = "strong" | "moderate" | "thin";
 
 export interface Entry {
@@ -6,6 +10,27 @@ export interface Entry {
   date: string | null;
   text: string;
   private: boolean;
+  /** Life area this record belongs to; missing means "journal" (older saved data). */
+  category?: Category;
+  /** Money in ₹: negative = spent, positive = received. Finance records only. */
+  amount?: number | null;
+  /** Usage or duration in minutes (screen time, calendar events). */
+  minutes?: number | null;
+  /** Merchant (finance) or app name (screen time), when known. */
+  label?: string | null;
+}
+
+/** An uploaded or pasted source document; `category` is the upload slot the user chose. */
+export interface SourceDoc {
+  name: string;
+  content: string;
+  category?: Category;
+}
+
+/** Marker for docs produced by /api/extract: `content` is JSON of this shape, parsed without heuristics. */
+export interface ExtractedDoc {
+  kind: "yearwise-extract";
+  rows: { date: string | null; text: string; category: Category }[];
 }
 
 export interface Insight {
