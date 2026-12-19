@@ -58,6 +58,16 @@ export interface Analysis {
   turningPoints: Insight[];
   blindSpots: Insight[];
   dataGaps: string[];
+  /** One evidence-backed takeaway per life category that has data (finance, screen time …). */
+  categoryNotes?: CategoryNote[];
+}
+
+export interface CategoryNote {
+  category: Category;
+  headline: string;
+  detail: string;
+  evidence: string[];
+  confidence: Confidence;
 }
 
 export type InsightKind = "patterns" | "turningPoints" | "blindSpots";
