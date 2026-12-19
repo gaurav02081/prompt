@@ -75,7 +75,10 @@ export const storyRequest = analysisFields
 /** ~3 MB of file once base64-encoded: fits under the hosting platform's request body limit. */
 export const MAX_EXTRACT_CHARS = 4_000_000;
 
-export const extractRequest = z.object({
+/** Images per request: a batch of photos is read in one Gemini call instead of one call each. */
+export const MAX_EXTRACT_FILES = 6;
+
+const extractFile = z.object({
   fileName: z.string().trim().min(1, "The file needs a name.").max(120, "That file name is too long."),
   mimeType: z.enum(EXTRACT_MIME_TYPES, "Only JPEG, PNG, WebP, HEIC images or PDF files can be read."),
   data: z
@@ -83,8 +86,21 @@ export const extractRequest = z.object({
     .min(1, "The file is empty.")
     .max(MAX_EXTRACT_CHARS, "That file is too large (max about 3 MB).")
     .regex(/^[A-Za-z0-9+/]+={0,2}$/, "The file data must be base64."),
-  category: z.enum(CATEGORIES).catch("journal"),
 });
+
+export const extractRequest = extractFile
+  .extend({
+    category: z.enum(CATEGORIES).catch("journal"),
+    /** Further images read in the same call (PDFs go one per request). */
+    more: z
+      .array(extractFile.extend({ mimeType: z.enum(EXTRACT_MIME_TYPES.filter((t) => t !== "application/pdf") as ["image/jpeg"]) }))
+      .max(MAX_EXTRACT_FILES - 1, `At most ${MAX_EXTRACT_FILES} images at once.`)
+      .default([]),
+  })
+  .refine((r) => r.data.length + r.more.reduce((n, f) => n + f.data.length, 0) <= MAX_EXTRACT_CHARS, {
+    message: "Those files are too large together (max about 3 MB).",
+  })
+  .transform(({ fileName, mimeType, data, more, category }) => ({ category, files: [{ fileName, mimeType, data }, ...more] }));
 
 export const loginRequest = z.object({
   email: z.string().max(200).catch(""),

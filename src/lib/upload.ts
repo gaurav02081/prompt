@@ -18,6 +18,38 @@ export const MAX_PDF_BYTES = 3_000_000;
 /** Longest side, in pixels, of an image sent to /api/extract. */
 export const IMAGE_MAX_SIDE = 1600;
 export const IMAGE_QUALITY = 0.8;
+/** Photos only need the scene, so they are sent smaller, which lets more fit in one request. */
+export const PHOTO_MAX_SIDE = 1024;
+/** Images per /api/extract call, and the base64 budget for one call (the server enforces both). */
+export const MAX_BATCH_IMAGES = 6;
+export const MAX_BATCH_CHARS = 3_600_000;
+
+export const LOCKED_PDF_MESSAGE =
+  "is password-protected. Open it (e.g. in Preview), enter the password, then File → Export as PDF and upload that copy.";
+
+/** True when a PDF is encrypted (PhonePe statements usually are): its trailer names an /Encrypt dictionary. */
+export function isEncryptedPdf(bytes: Uint8Array): boolean {
+  // Latin-1 keeps every byte as one character, so the marker is found even in binary sections.
+  return /\/Encrypt\b/.test(new TextDecoder("latin1").decode(bytes));
+}
+
+/** Groups encoded images into requests of at most `maxCount` images and `maxChars` of base64, keeping order. */
+export function planBatches<T extends { data: string }>(items: T[], maxCount = MAX_BATCH_IMAGES, maxChars = MAX_BATCH_CHARS): T[][] {
+  const batches: T[][] = [];
+  let current: T[] = [];
+  let chars = 0;
+  for (const item of items) {
+    if (current.length && (current.length >= maxCount || chars + item.data.length > maxChars)) {
+      batches.push(current);
+      current = [];
+      chars = 0;
+    }
+    current.push(item);
+    chars += item.data.length;
+  }
+  if (current.length) batches.push(current);
+  return batches;
+}
 
 export const ACCEPT = ".txt,.md,.csv,.ics,.json,.pdf,.jpg,.jpeg,.png,.webp,.heic,.heif";
 

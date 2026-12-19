@@ -74,13 +74,17 @@ export async function writeStory(
  * The client stores them as an ExtractedDoc, which the parser turns into evidence without heuristics.
  */
 export async function extractFile(
-  fileName: string,
-  mimeType: ExtractMimeType,
-  data: string,
+  files: { fileName: string; mimeType: ExtractMimeType; data: string }[],
   category: Category,
 ): Promise<{ rows: ExtractedDoc["rows"]; note: string }> {
-  const { system, user } = extractPrompt(category, fileName);
-  const raw = await generateJson(system, user, 0.1, [{ mimeType, data }]);
-  const { drafts, note } = normalizeExtraction(raw, fileName, category);
+  const names = files.map((f) => f.fileName);
+  const { system, user } = extractPrompt(category, names);
+  const raw = await generateJson(
+    system,
+    user,
+    0.1,
+    files.map(({ mimeType, data }) => ({ mimeType, data })),
+  );
+  const { drafts, note } = normalizeExtraction(raw, names[0], category, names);
   return { rows: drafts.map(({ date, text, category: c }) => ({ date, text, category: c })), note };
 }

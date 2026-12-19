@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
-  MAX_PDF_BYTES,
-  MAX_TEXT_BYTES,
   bytesToBase64,
   extractedDoc,
   fileKind,
+  isEncryptedPdf,
   jsonToDoc,
+  LOCKED_PDF_MESSAGE,
+  MAX_PDF_BYTES,
+  MAX_TEXT_BYTES,
+  planBatches,
   scaledSize,
   sizeError,
   stripDataUrl,
@@ -77,5 +80,26 @@ describe("jsonToDoc", () => {
   it("extractedDoc wraps rows with the marker kind", () => {
     const doc = extractedDoc("shot.png", [{ date: null, text: "Paid ₹40", category: "finance" }], "finance");
     expect(JSON.parse(doc.content)).toEqual({ kind: "yearwise-extract", rows: [{ date: null, text: "Paid ₹40", category: "finance" }] });
+  });
+});
+
+describe("locked PDFs and image batches", () => {
+  const bytes = (s: string) => new TextEncoder().encode(s);
+  it("detects password-protected PDFs", () => {
+    expect(isEncryptedPdf(bytes("%PDF-1.7\ntrailer << /Root 1 0 R /Encrypt 5 0 R >>"))).toBe(true);
+    expect(isEncryptedPdf(bytes("%PDF-1.7\ntrailer << /Root 1 0 R >>"))).toBe(false);
+    expect(LOCKED_PDF_MESSAGE).toMatch(/password-protected/);
+  });
+  it("splits images by count and by size, keeping order", () => {
+    const img = (n: number, size = 10) => ({ id: n, data: "A".repeat(size) });
+    expect(
+      planBatches(
+        [1, 2, 3, 4, 5, 6, 7].map((n) => img(n)),
+        3,
+      ).map((b) => b.map((i) => i.id)),
+    ).toEqual([[1, 2, 3], [4, 5, 6], [7]]);
+    expect(planBatches([img(1, 60), img(2, 60), img(3, 30)], 6, 100).map((b) => b.map((i) => i.id))).toEqual([[1], [2, 3]]);
+    expect(planBatches([img(1, 500)], 6, 100)).toHaveLength(1); // one oversized image still gets its own request
+    expect(planBatches([])).toEqual([]);
   });
 });

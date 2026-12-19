@@ -2,16 +2,10 @@
 
 import { useState } from "react";
 import { CATEGORIES, CATEGORY_META, type Category } from "@/lib/categories";
-import { postJson } from "@/lib/client";
-import type { ExtractedDoc, SourceDoc } from "@/lib/types";
-import { ACCEPT, extractedDoc, fileKind, jsonToDoc, sizeError } from "@/lib/upload";
+import type { SourceDoc } from "@/lib/types";
+import { ACCEPT } from "@/lib/upload";
 import GithubImport from "./GithubImport";
-import { downscaleImage, fileToBase64 } from "./readFile";
-
-interface ExtractResponse {
-  rows: ExtractedDoc["rows"];
-  note: string;
-}
+import { readUploads } from "./readUploads";
 
 interface CategoryUploadsProps {
   /** Called once per batch with the new docs (already tagged with their slot's category). */
@@ -31,27 +25,6 @@ const HOW_TO: Record<Category, string> = {
   journal: "Paste or upload diary notes, journals or retrospectives (.txt / .md).",
 };
 
-/** Reads one file into a SourceDoc: text locally, chat exports compacted locally, images and PDFs via Gemini. */
-async function readOne(file: File, category: Category, progress: (msg: string) => void): Promise<{ doc: SourceDoc; note?: string }> {
-  const kind = fileKind(file.name, file.type);
-  const tooBig = sizeError(file.name, kind, file.size);
-  if (tooBig) throw new Error(tooBig);
-
-  if (kind === "text") return { doc: { name: file.name, content: await file.text(), category } };
-  if (kind === "json") {
-    progress(`Reading ${file.name}…`);
-    const doc = jsonToDoc(file.name, await file.text(), category);
-    if (!doc) throw new Error(`${file.name} is not a ChatGPT or Claude export and is too large to keep.`);
-    return { doc };
-  }
-
-  progress(`Reading ${file.name} with Gemini…`);
-  const { data, mimeType } = kind === "image" ? await downscaleImage(file) : await fileToBase64(file);
-  const res = await postJson<ExtractResponse>("/api/extract", { fileName: file.name, mimeType, data, category });
-  if (!res.rows.length) throw new Error(`No records found in ${file.name}.${res.note ? ` ${res.note}` : ""}`);
-  return { doc: extractedDoc(file.name, res.rows, category), note: res.note };
-}
-
 /** "Bring your year, by category": one labelled upload slot per life category. */
 export default function CategoryUploads({ onAdd, onError, disabled }: CategoryUploadsProps) {
   const [progress, setProgress] = useState("");
@@ -62,24 +35,11 @@ export default function CategoryUploads({ onAdd, onError, disabled }: CategoryUp
     input.value = ""; // lets the same file be chosen again
     if (!files.length) return;
     setWorking(true);
-    const added: SourceDoc[] = [];
-    const notes: string[] = [];
-    const errors: string[] = [];
-    for (const file of files) {
-      try {
-        const { doc, note } = await readOne(file, category, setProgress);
-        added.push(doc);
-        if (note) notes.push(`${file.name}: ${note}`);
-      } catch (e) {
-        errors.push(e instanceof Error ? e.message : `Could not read ${file.name}.`);
-      }
-    }
-    if (added.length) onAdd(added);
+    const { docs, notes, errors, read } = await readUploads(files, category, setProgress);
+    if (docs.length) onAdd(docs);
     if (errors.length) onError(errors.join(" "));
     setProgress(
-      [`Added ${added.length} of ${files.length} file${files.length > 1 ? "s" : ""} to ${CATEGORY_META[category].label}.`, ...notes].join(
-        " ",
-      ),
+      [`Added ${read} of ${files.length} file${files.length > 1 ? "s" : ""} to ${CATEGORY_META[category].label}.`, ...notes].join(" "),
     );
     setWorking(false);
   }

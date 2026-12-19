@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { detectCategory, extractAmount, extractMinutes, isCategory } from "@/lib/categories";
 import { MAX_CHATS, parseChatExport, spreadSample } from "@/lib/chatImport";
-import { extractPrompt, normalizeExtraction } from "@/lib/extract";
+import { dateFromFileName, extractPrompt, normalizeExtraction } from "@/lib/extract";
 
 describe("detectCategory", () => {
   it("trusts the source name first", () => {
@@ -121,5 +121,33 @@ describe("normalizeExtraction", () => {
   it("builds a prompt focused on the expected kind of file", () => {
     expect(extractPrompt("finance", "PhonePe.pdf").user).toContain("DEBIT or CREDIT");
     expect(extractPrompt("photos", "a.jpg").user).toContain("Never identify people");
+  });
+});
+
+describe("photo batches and file-name dates", () => {
+  it("reads dates from file names", () => {
+    expect(dateFromFileName("2026-03-goa.jpg")).toBe("2026-03");
+    expect(dateFromFileName("2026_07_14 beach.png")).toBe("2026-07-14");
+    expect(dateFromFileName("IMG_0042.jpg")).toBeNull();
+  });
+  it("falls back to the row's own file name for the date", () => {
+    const names = ["2026-03-goa.jpg", "2026-07-run.jpg"];
+    const { drafts } = normalizeExtraction(
+      {
+        rows: [
+          { file: "2026-07-run.jpg", date: null, text: "Morning run by the lake" },
+          { date: null, text: "No file named" },
+          { file: "invented.jpg", date: null, text: "Unknown file" },
+        ],
+      },
+      names[0],
+      "photos",
+      names,
+    );
+    expect(drafts.map((d) => d.date)).toEqual(["2026-07", null, null]);
+  });
+  it("lists every file of a batch in the prompt", () => {
+    expect(extractPrompt("photos", ["a.jpg", "b.jpg"]).user).toContain("Files, in order: a.jpg, b.jpg");
+    expect(extractPrompt("productivity", "graph.png").user).toContain("GitHub contribution graph");
   });
 });

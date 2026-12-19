@@ -1,4 +1,4 @@
-import { IMAGE_MAX_SIDE, IMAGE_QUALITY, bytesToBase64, scaledSize, stripDataUrl } from "@/lib/upload";
+import { IMAGE_MAX_SIDE, IMAGE_QUALITY, LOCKED_PDF_MESSAGE, bytesToBase64, isEncryptedPdf, scaledSize, stripDataUrl } from "@/lib/upload";
 
 /** Browser-only file readers for the upload slots (they need canvas and FileReader). */
 
@@ -13,18 +13,25 @@ export async function fileToBase64(file: File): Promise<EncodedFile> {
   return { data: bytesToBase64(bytes), mimeType: file.type || "application/octet-stream" };
 }
 
+/** A PDF as base64, refusing password-protected ones up front with steps to unlock them. */
+export async function pdfToBase64(file: File): Promise<EncodedFile> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (isEncryptedPdf(bytes)) throw new Error(`${file.name} ${LOCKED_PDF_MESSAGE}`);
+  return { data: bytesToBase64(bytes), mimeType: "application/pdf" };
+}
+
 /**
- * Downscales an image to at most IMAGE_MAX_SIDE px on its longest side as JPEG, which keeps
+ * Downscales an image to at most `maxSide` px on its longest side as JPEG, which keeps
  * uploads small and fast. Formats the browser cannot decode (often HEIC) are sent unchanged.
  */
-export async function downscaleImage(file: File): Promise<EncodedFile> {
+export async function downscaleImage(file: File, maxSide = IMAGE_MAX_SIDE): Promise<EncodedFile> {
   let bitmap: ImageBitmap;
   try {
     bitmap = await createImageBitmap(file);
   } catch {
     return fileToBase64(file);
   }
-  const { width, height } = scaledSize(bitmap.width, bitmap.height, IMAGE_MAX_SIDE);
+  const { width, height } = scaledSize(bitmap.width, bitmap.height, maxSide);
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;

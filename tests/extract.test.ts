@@ -20,7 +20,7 @@ describe("extractFile", () => {
       ],
       note: "Page 3 unreadable",
     });
-    const out = await extractFile("PhonePe.pdf", "application/pdf", "JVBERi0=", "finance");
+    const out = await extractFile([{ fileName: "PhonePe.pdf", mimeType: "application/pdf", data: "JVBERi0=" }], "finance");
     expect(out).toEqual({
       rows: [
         { date: "2026-03-12", text: "Paid to SWIGGY DEBIT ₹450", category: "finance" },
@@ -36,7 +36,7 @@ describe("extractFile", () => {
 
   it("round-trips into evidence through an ExtractedDoc", async () => {
     generateJson.mockResolvedValueOnce({ rows: [{ date: "2026-04-01", text: "Instagram 2h 15m", category: "screenTime" }] });
-    const { rows } = await extractFile("shot.png", "image/png", "AA==", "screenTime");
+    const { rows } = await extractFile([{ fileName: "shot.png", mimeType: "image/png", data: "AA==" }], "screenTime");
     const doc: ExtractedDoc = { kind: "yearwise-extract", rows };
     const [entry] = buildEntries([{ name: "shot.png", content: JSON.stringify(doc), category: "screenTime" }]);
     expect(entry).toMatchObject({ id: "E1", category: "screenTime", minutes: 135, label: "Instagram", private: false });

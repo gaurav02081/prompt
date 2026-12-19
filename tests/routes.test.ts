@@ -172,6 +172,26 @@ describe("extract route", () => {
     });
     expect((generateJson.mock.calls[0] as unknown[])[3]).toEqual([{ mimeType: "application/pdf", data: "JVBERi0=" }]);
   });
+
+  it("reads a batch of photos in one call and rejects bad batches", async () => {
+    generateJson.mockResolvedValueOnce({ rows: [{ file: "2026-07-run.jpg", date: null, text: "Run by the lake" }], note: "" });
+    const photo = (n: string) => ({ fileName: n, mimeType: "image/jpeg", data: "AA==" });
+    const batch = { ...photo("2026-03-goa.jpg"), category: "photos", more: [photo("2026-07-run.jpg")] };
+    const res = await extract(post(batch));
+    expect(res.status).toBe(200);
+    expect((await res.json()).rows).toEqual([{ date: "2026-07", text: "Run by the lake", category: "photos" }]);
+    expect((generateJson.mock.calls[0] as unknown[])[3]).toHaveLength(2);
+
+    const tooMany = await extract(post({ ...batch, more: Array.from({ length: 6 }, (_, i) => photo(`p${i}.jpg`)) }));
+    expect(tooMany.status).toBe(400);
+    const pdfInBatch = await extract(post({ ...batch, more: [{ ...photo("x.pdf"), mimeType: "application/pdf" }] }));
+    expect(pdfInBatch.status).toBe(400);
+    const tooBigTogether = await extract(
+      post({ ...batch, data: "A".repeat(2_500_000), more: [{ ...photo("b.jpg"), data: "A".repeat(2_500_000) }] }),
+    );
+    expect(tooBigTogether.status).toBe(400);
+    expect(generateJson).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("login route", () => {
