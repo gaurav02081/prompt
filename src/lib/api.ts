@@ -1,6 +1,6 @@
 import "server-only";
 import { cookies } from "next/headers";
-import { NextResponse } from "next/server";
+import { NextResponse, connection } from "next/server";
 import { SESSION_COOKIE, verifySession } from "./auth";
 import { GeminiError } from "./gemini";
 import { MAX_ENTRIES, MAX_ENTRY_CHARS } from "./parse";
@@ -19,6 +19,7 @@ export function rateLimited(key: string, now = Date.now()): boolean {
 }
 
 export async function requireUser(): Promise<string | null> {
+  await connection(); // session expiry depends on the current time: always evaluate per request
   const store = await cookies();
   return verifySession(store.get(SESSION_COOKIE)?.value);
 }

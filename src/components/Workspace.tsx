@@ -5,17 +5,18 @@ import { buildEntries } from "@/lib/parse";
 import { SAMPLE_DOCS, SAMPLE_PRIVATE_MATCHES } from "@/lib/sample";
 import type { Analysis, ChatMessage, ChatReply, Entry, Insight, InsightKind, Mode, Plan, Story } from "@/lib/types";
 import { Button, Card, ConfidenceBadge, EvidenceList } from "./ui";
+import { useClock } from "./useClock";
 
 type Step = "data" | "insights" | "ask" | "plan" | "story";
 type Doc = { name: string; content: string };
 type Turn = ChatMessage & { reply?: ChatReply; applied?: boolean };
 
-const STEPS: { id: Step; label: string }[] = [
-  { id: "data", label: "1. Your data" },
-  { id: "insights", label: "2. Insights" },
-  { id: "ask", label: "3. Ask & challenge" },
-  { id: "plan", label: "4. Next-year plan" },
-  { id: "story", label: "5. Shareable story" },
+const STEPS: { id: Step; label: string; icon: string; tint: string }[] = [
+  { id: "data", label: "Your data", icon: "📂", tint: "from-sky-400 to-blue-600" },
+  { id: "insights", label: "Insights", icon: "📊", tint: "from-fuchsia-400 to-purple-600" },
+  { id: "ask", label: "Ask & challenge", icon: "💬", tint: "from-emerald-400 to-green-600" },
+  { id: "plan", label: "Next-year plan", icon: "🗓️", tint: "from-orange-300 to-red-500" },
+  { id: "story", label: "Shareable story", icon: "📰", tint: "from-pink-400 to-rose-600" },
 ];
 
 const KIND_LABEL: Record<InsightKind, string> = { patterns: "Patterns", turningPoints: "Turning points", blindSpots: "Blind spots" };
@@ -54,7 +55,8 @@ export default function Workspace({ user }: { user: string }) {
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
   const [filter, setFilter] = useState("");
-  const hydrated = useRef(false);
+  const [hydrated, setHydrated] = useState(false);
+  const now = useClock();
   const headingRef = useRef<HTMLHeadingElement>(null);
 
   const lookup = useMemo(() => new Map(entries.map((e) => [e.id, e])), [entries]);
@@ -71,13 +73,14 @@ export default function Workspace({ user }: { user: string }) {
         setAnalysis(saved.analysis ?? null); setChat(saved.chat ?? []); setPlan(saved.plan ?? null); setStory(saved.story ?? null);
       }
     } catch { /* ignore corrupt state */ }
-    hydrated.current = true;
+    setHydrated(true);
   }, []);
 
   useEffect(() => {
-    if (!hydrated.current) return;
+    // Only save after the saved state has been restored, so the first render never wipes it.
+    if (!hydrated) return;
     localStorage.setItem(STORAGE_KEY, JSON.stringify({ mode, docs, entries, analysis, chat, plan, story }));
-  }, [mode, docs, entries, analysis, chat, plan, story]);
+  }, [hydrated, mode, docs, entries, analysis, chat, plan, story]);
 
   function go(next: Step) {
     setStep(next);
@@ -198,30 +201,74 @@ export default function Workspace({ user }: { user: string }) {
   const shownEntries = filter ? entries.filter((e) => `${e.id} ${e.text} ${e.source}`.toLowerCase().includes(filter.toLowerCase())) : entries;
   const locked = (s: Step) => s !== "data" && !analysis;
 
+  const current = STEPS.find((s) => s.id === step)!;
+  const clock = now ? now.toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "";
+
   return (
-    <div className="mx-auto max-w-6xl px-4 pb-16">
-      <header className="flex flex-wrap items-center justify-between gap-3 py-5">
-        <div>
-          <p className="text-xl font-bold"><span className="text-amber-300">Year</span>Wise</p>
-          <p className="text-xs text-slate-400">Honest, evidence-backed year in review · powered by Gemini</p>
+    <div className="min-h-screen">
+      {/* macOS-style menu bar */}
+      <header className="glass-strong fixed inset-x-0 top-0 z-40 flex h-7 items-center justify-between border-x-0 border-t-0 px-4 text-[13px]">
+        <div className="flex items-center gap-4">
+          <span aria-hidden="true" className="text-base leading-none">🪞</span>
+          <span className="font-bold">YearWise</span>
+          <span className="hidden text-white/80 sm:inline">{current.label}</span>
+          <span className="hidden text-white/60 md:inline">Powered by Gemini</span>
         </div>
-        <div className="flex items-center gap-3 text-sm">
-          <span className="text-slate-400">Signed in as {user}</span>
-          <Button variant="ghost" onClick={logout}>Sign out</Button>
+        <div className="flex items-center gap-4 text-white/85">
+          <span className="hidden sm:inline" title="Records loaded">📄 {entries.length}</span>
+          <span className="hidden sm:inline" title="Private records">🔒 {privateCount}</span>
+          <span className="hidden md:inline">{user}</span>
+          <button type="button" onClick={logout} className="rounded px-1.5 hover:bg-white/15">Sign out</button>
+          <span suppressHydrationWarning className="tabular-nums">{clock}</span>
         </div>
       </header>
 
-      <nav aria-label="Steps" className="mb-6 flex flex-wrap gap-2">
-        {STEPS.map((s) => (
-          <button key={s.id} type="button" onClick={() => go(s.id)} disabled={locked(s.id)} aria-current={step === s.id ? "step" : undefined}
-            className={`rounded-full px-4 py-2 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-40 ${step === s.id ? "bg-amber-300 text-slate-950" : "bg-slate-800 text-slate-200 hover:bg-slate-700"}`}>
-            {s.label}
-          </button>
-        ))}
-      </nav>
+      <div className="px-2 pb-32 pt-11 md:px-8">
+        <div className="window-in glass window-shadow mx-auto flex h-[calc(100vh-10.5rem)] min-h-[520px] max-w-6xl flex-col overflow-hidden rounded-xl">
+          {/* Title bar with traffic lights */}
+          <div className="relative flex h-11 shrink-0 items-center border-b border-white/10 bg-white/[0.04] px-4">
+            <div className="traffic flex items-center gap-2">
+              <button type="button" onClick={logout} aria-label="Close window and sign out" className="tl tl-red">×</button>
+              <button type="button" onClick={() => go("data")} aria-label="Go to your data" className="tl tl-yellow">–</button>
+              <button type="button" onClick={() => analysis && go("story")} aria-label="Go to shareable story" className="tl tl-green">+</button>
+            </div>
+            <p className="pointer-events-none absolute inset-x-0 text-center text-[13px] font-semibold text-white/85">
+              {current.icon} YearWise — {current.label}
+            </p>
+          </div>
 
+          <div className="flex min-h-0 flex-1">
+            {/* Finder-style sidebar */}
+            <aside className="hidden w-56 shrink-0 flex-col gap-5 border-r border-white/10 bg-black/20 p-3 md:flex">
+              <nav aria-label="Steps">
+                <p className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wide text-white/45">Workflow</p>
+                <ul className="space-y-0.5">
+                  {STEPS.map((s, i) => (
+                    <li key={s.id}>
+                      <button type="button" onClick={() => go(s.id)} disabled={locked(s.id)} aria-current={step === s.id ? "step" : undefined}
+                        className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] disabled:cursor-not-allowed disabled:opacity-35 ${step === s.id ? "bg-white/20 font-semibold" : "hover:bg-white/10"}`}>
+                        <span aria-hidden="true">{s.icon}</span>
+                        <span>{i + 1}. {s.label}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </nav>
+              <div>
+                <p className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wide text-white/45">Tags</p>
+                <ul className="space-y-1 px-2 text-[13px] text-white/80">
+                  <li className="flex items-center gap-2"><span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-[#0a84ff]" />{entries.length} records</li>
+                  <li className="flex items-center gap-2"><span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-[#ff453a]" />{privateCount} private</li>
+                  <li className="flex items-center gap-2"><span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-[#30d158]" />{analysis ? "Analysed" : "Not analysed"}</li>
+                  <li className="flex items-center gap-2"><span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-[#ffd60a]" />{mode === "team" ? "Team year" : "Personal year"}</li>
+                </ul>
+              </div>
+              <p className="mt-auto px-2 text-[11px] leading-snug text-white/45">Your data stays in this browser. Private records never reach the story.</p>
+            </aside>
+
+            <div className="mac-scroll min-w-0 flex-1 overflow-y-auto p-5 md:p-7">
       <p role="status" aria-live="polite" className="sr-only">{status}</p>
-      {error && <div role="alert" className="mb-4 rounded-lg border border-rose-500/50 bg-rose-500/10 p-3 text-rose-200">{error}</div>}
+      {error && <div role="alert" className="mb-4 rounded-lg border border-rose-400/50 bg-rose-500/15 p-3 text-rose-100">{error}</div>}
 
       <main id="main">
         {step === "data" && (
@@ -230,10 +277,10 @@ export default function Workspace({ user }: { user: string }) {
             <div className="grid gap-5 md:grid-cols-2">
               <Card>
                 <h2 className="font-semibold">Upload files</h2>
-                <p className="mt-1 text-sm text-slate-400">Journal notes (.txt, .md), calendar exports (.ics), expense or activity CSVs, project logs (.json). Max 500 KB each.</p>
+                <p className="mt-1 text-sm text-white/60">Journal notes (.txt, .md), calendar exports (.ics), expense or activity CSVs, project logs (.json). Max 500 KB each.</p>
                 <label htmlFor="files" className="mt-3 block text-sm font-medium">Choose files</label>
                 <input id="files" type="file" multiple accept=".txt,.md,.csv,.ics,.json" onChange={(e) => onFiles(e.target.files)}
-                  className="mt-1 block w-full text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-slate-700 file:px-3 file:py-2 file:text-slate-100" />
+                  className="mt-1 block w-full text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-white/15 file:px-3 file:py-1.5 file:text-white" />
                 <div className="mt-4 flex flex-wrap gap-2">
                   <Button onClick={() => rebuild(SAMPLE_DOCS, SAMPLE_PRIVATE_MATCHES)}>Load a sample year</Button>
                   {docs.length > 0 && <Button variant="ghost" onClick={reset}>Clear everything</Button>}
@@ -242,7 +289,7 @@ export default function Workspace({ user }: { user: string }) {
               <Card>
                 <label htmlFor="paste" className="font-semibold">Or paste notes / a retrospective</label>
                 <textarea id="paste" value={paste} onChange={(e) => setPaste(e.target.value)} rows={6} placeholder="2026-03-02 Shipped v2, team exhausted…"
-                  className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-950 p-3 text-sm" />
+                  className="mt-2 w-full rounded-lg border border-white/15 bg-black/25 p-3 text-sm" />
                 <Button className="mt-2" variant="ghost" onClick={addPaste} disabled={!paste.trim()}>Add notes</Button>
               </Card>
             </div>
@@ -252,7 +299,7 @@ export default function Workspace({ user }: { user: string }) {
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <h2 className="font-semibold">{entries.length} evidence records from {docs.length} source{docs.length > 1 ? "s" : ""}</h2>
-                    <p className="text-sm text-slate-400">Tick <strong>Private</strong> on anything that must never appear in your shareable story. {privateCount} marked private.</p>
+                    <p className="text-sm text-white/60">Tick <strong>Private</strong> on anything that must never appear in your shareable story. {privateCount} marked private.</p>
                   </div>
                   <fieldset className="flex items-center gap-3 text-sm">
                     <legend className="sr-only">Review type</legend>
@@ -265,19 +312,19 @@ export default function Workspace({ user }: { user: string }) {
                 </div>
                 <label htmlFor="filter" className="sr-only">Filter records</label>
                 <input id="filter" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filter records…"
-                  className="mt-3 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm" />
-                <div className="mt-3 max-h-80 overflow-auto rounded-lg border border-slate-800">
+                  className="mt-3 w-full rounded-lg border border-white/15 bg-black/25 px-3 py-2 text-sm" />
+                <div className="mt-3 max-h-80 overflow-auto rounded-lg border border-white/10">
                   <table className="w-full text-left text-sm">
                     <caption className="sr-only">Evidence records</caption>
-                    <thead className="sticky top-0 bg-slate-900 text-slate-400">
+                    <thead className="sticky top-0 bg-[#2a2a33] text-white/60">
                       <tr><th scope="col" className="p-2">ID</th><th scope="col" className="p-2">Date</th><th scope="col" className="p-2">Record</th><th scope="col" className="p-2">Private</th></tr>
                     </thead>
                     <tbody>
                       {shownEntries.map((e) => (
-                        <tr key={e.id} className={`border-t border-slate-800 ${e.private ? "bg-rose-500/5" : ""}`}>
-                          <td className="p-2 font-mono text-amber-300">{e.id}</td>
-                          <td className="whitespace-nowrap p-2 text-slate-400">{e.date ?? "—"}</td>
-                          <td className="p-2"><span className="text-slate-500">{e.source}:</span> {e.text}</td>
+                        <tr key={e.id} className={`border-t border-white/10 ${e.private ? "bg-rose-500/5" : ""}`}>
+                          <td className="p-2 font-mono text-[#64b5ff]">{e.id}</td>
+                          <td className="whitespace-nowrap p-2 text-white/60">{e.date ?? "—"}</td>
+                          <td className="p-2"><span className="text-white/45">{e.source}:</span> {e.text}</td>
                           <td className="p-2">
                             <input type="checkbox" checked={e.private} onChange={() => togglePrivate(e.id)} aria-label={`Mark ${e.id} private`} className="h-4 w-4" />
                           </td>
@@ -297,26 +344,26 @@ export default function Workspace({ user }: { user: string }) {
         {step === "insights" && analysis && (
           <section aria-labelledby="h-ins" className="space-y-5">
             <h1 id="h-ins" ref={headingRef} tabIndex={-1} className="text-2xl font-bold">{analysis.headline}</h1>
-            <p className="max-w-3xl text-slate-300">{analysis.summary}</p>
+            <p className="max-w-3xl text-white/80">{analysis.summary}</p>
 
             {analysis.months.length > 0 && (
               <Card>
                 <h2 className="font-semibold">Energy by month</h2>
-                <p className="text-sm text-slate-400">−5 draining · +5 energising. Expand a month for the evidence.</p>
+                <p className="text-sm text-white/60">−5 draining · +5 energising. Expand a month for the evidence.</p>
                 <div className="mt-4 flex h-40 items-center gap-2" aria-hidden="true">
                   {analysis.months.map((m) => (
                     <div key={m.month} className="flex h-full flex-1 flex-col items-center justify-center">
                       <div className="flex h-1/2 w-full items-end">{m.energy > 0 && <div className="w-full rounded-t bg-emerald-400" style={{ height: `${m.energy * 20}%` }} />}</div>
-                      <div className="flex h-1/2 w-full items-start border-t border-slate-600">{m.energy < 0 && <div className="w-full rounded-b bg-rose-400" style={{ height: `${-m.energy * 20}%` }} />}</div>
+                      <div className="flex h-1/2 w-full items-start border-t border-white/25">{m.energy < 0 && <div className="w-full rounded-b bg-rose-400" style={{ height: `${-m.energy * 20}%` }} />}</div>
                     </div>
                   ))}
                 </div>
-                <div className="mt-1 flex gap-2 text-center text-xs text-slate-400" aria-hidden="true">
+                <div className="mt-1 flex gap-2 text-center text-xs text-white/60" aria-hidden="true">
                   {analysis.months.map((m) => <span key={m.month} className="flex-1">{m.month.slice(5)}</span>)}
                 </div>
                 <ul className="mt-4 grid gap-2 sm:grid-cols-2">
                   {analysis.months.map((m) => (
-                    <li key={m.month} className="rounded-lg bg-slate-950/60 p-3 text-sm">
+                    <li key={m.month} className="rounded-lg bg-black/25 p-3 text-sm">
                       <strong>{m.month}</strong> · energy {m.energy > 0 ? `+${m.energy}` : m.energy} — {m.note}
                       <EvidenceList ids={m.evidence} lookup={lookup} />
                     </li>
@@ -332,11 +379,11 @@ export default function Workspace({ user }: { user: string }) {
                   {analysis[kind].map((ins, i) => (
                     <Card key={`${kind}-${i}`}>
                       <div className="flex flex-wrap items-start justify-between gap-2">
-                        <h3 className="font-semibold">{ins.title}{ins.date ? <span className="ml-2 text-sm text-slate-400">{ins.date}</span> : null}</h3>
+                        <h3 className="font-semibold">{ins.title}{ins.date ? <span className="ml-2 text-sm text-white/60">{ins.date}</span> : null}</h3>
                         <ConfidenceBadge value={ins.confidence} />
                       </div>
-                      <p className="mt-2 text-sm text-slate-300">{ins.detail}</p>
-                      {ins.caveat && <p className="mt-2 text-sm text-amber-200">⚠ {ins.caveat}</p>}
+                      <p className="mt-2 text-sm text-white/80">{ins.detail}</p>
+                      {ins.caveat && <p className="mt-2 text-sm text-[#ffd60a]">⚠ {ins.caveat}</p>}
                       <EvidenceList ids={ins.evidence} lookup={lookup} />
                       <div className="mt-3 flex flex-wrap gap-2">
                         <Button variant="ghost" onClick={() => challenge(ins)}>Challenge this</Button>
@@ -353,7 +400,7 @@ export default function Workspace({ user }: { user: string }) {
             {analysis.dataGaps.length > 0 && (
               <Card>
                 <h2 className="font-semibold">What this review can&apos;t see</h2>
-                <ul className="mt-2 list-disc pl-5 text-sm text-slate-300">{analysis.dataGaps.map((g) => <li key={g}>{g}</li>)}</ul>
+                <ul className="mt-2 list-disc pl-5 text-sm text-white/80">{analysis.dataGaps.map((g) => <li key={g}>{g}</li>)}</ul>
               </Card>
             )}
             <div className="flex flex-wrap gap-2">
@@ -366,14 +413,14 @@ export default function Workspace({ user }: { user: string }) {
         {step === "ask" && analysis && (
           <section aria-labelledby="h-ask" className="space-y-4">
             <h1 id="h-ask" ref={headingRef} tabIndex={-1} className="text-2xl font-bold">Ask anything, or push back</h1>
-            <p className="text-slate-400">Every answer cites your records. Disagree with a conclusion? Say why — YearWise will revise it if your point holds up.</p>
+            <p className="text-white/60">Every answer cites your records. Disagree with a conclusion? Say why — YearWise will revise it if your point holds up.</p>
             <div className="flex flex-wrap gap-2">
               {SUGGESTED.map((s) => <Button key={s} variant="ghost" onClick={() => ask(s)} disabled={busy !== null}>{s}</Button>)}
             </div>
             <ol className="space-y-3" aria-label="Conversation">
               {chat.map((t, i) => (
-                <li key={i} className={t.role === "user" ? "ml-auto max-w-2xl rounded-2xl bg-amber-300/15 p-4" : "max-w-3xl rounded-2xl border border-slate-800 bg-slate-900 p-4"}>
-                  <p className="text-xs font-semibold text-slate-400">{t.role === "user" ? "You" : "YearWise"}</p>
+                <li key={i} className={t.role === "user" ? "ml-auto max-w-2xl rounded-2xl bg-gradient-to-b from-[#3b8cff] to-[#0a6cff] p-4" : "max-w-3xl rounded-2xl border border-white/10 bg-white/[0.06] p-4"}>
+                  <p className="text-xs font-semibold text-white/60">{t.role === "user" ? "You" : "YearWise"}</p>
                   <p className="mt-1 whitespace-pre-wrap">{t.text}</p>
                   {t.reply && (
                     <>
@@ -382,7 +429,7 @@ export default function Workspace({ user }: { user: string }) {
                       {t.reply.revision && (
                         <div className="mt-3 rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-3 text-sm">
                           <p><strong>Proposed revision</strong> to {KIND_LABEL[t.reply.revision.kind]}: “{t.reply.revision.insight.title}”</p>
-                          <p className="mt-1 text-slate-300">{t.reply.revision.insight.detail}</p>
+                          <p className="mt-1 text-white/80">{t.reply.revision.insight.detail}</p>
                           <Button className="mt-2" onClick={() => applyRevision(i)} disabled={t.applied}>{t.applied ? "Applied ✓" : "Apply to my insights"}</Button>
                         </div>
                       )}
@@ -390,12 +437,12 @@ export default function Workspace({ user }: { user: string }) {
                   )}
                 </li>
               ))}
-              {busy === "Thinking" && <li className="text-slate-400">YearWise is thinking…</li>}
+              {busy === "Thinking" && <li className="text-white/60">YearWise is thinking…</li>}
             </ol>
             <form onSubmit={(e) => { e.preventDefault(); ask(question); }} className="flex gap-2">
               <label htmlFor="q" className="sr-only">Your question</label>
               <input id="q" value={question} onChange={(e) => setQuestion(e.target.value)} placeholder="Which months drained me most, and why?"
-                className="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2" maxLength={1000} />
+                className="flex-1 rounded-lg border border-white/15 bg-black/25 px-3 py-2" maxLength={1000} />
               <Button type="submit" disabled={!question.trim() || busy !== null}>Ask</Button>
             </form>
           </section>
@@ -407,12 +454,12 @@ export default function Workspace({ user }: { user: string }) {
             <Card>
               <label htmlFor="goals" className="font-semibold">Anything you want next year to include? (optional)</label>
               <textarea id="goals" value={goals} onChange={(e) => setGoals(e.target.value)} rows={3} maxLength={1000} placeholder="Get promoted, run a half marathon, spend more time with family…"
-                className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-950 p-3 text-sm" />
+                className="mt-2 w-full rounded-lg border border-white/15 bg-black/25 p-3 text-sm" />
               <Button className="mt-2" onClick={makePlan} disabled={busy !== null}>{busy === "Building your plan" ? "Planning…" : plan ? "Regenerate plan" : "Build my plan"}</Button>
             </Card>
             {plan && (
               <>
-                <p className="text-lg font-semibold text-amber-200">{plan.intention}</p>
+                <p className="text-lg font-semibold text-[#ffd60a]">{plan.intention}</p>
                 <div className="grid gap-4 md:grid-cols-2">
                   {plan.quarters.map((q) => (
                     <Card key={q.quarter}>
@@ -421,7 +468,7 @@ export default function Workspace({ user }: { user: string }) {
                         {q.actions.map((a) => (
                           <li key={a.action} className="text-sm">
                             <p className="font-medium">{a.action}</p>
-                            <p className="text-slate-400">{a.why}</p>
+                            <p className="text-white/60">{a.why}</p>
                             <EvidenceList ids={a.evidence} lookup={lookup} />
                           </li>
                         ))}
@@ -443,11 +490,11 @@ export default function Workspace({ user }: { user: string }) {
           <section aria-labelledby="h-story" className="space-y-4">
             <h1 id="h-story" ref={headingRef} tabIndex={-1} className="text-2xl font-bold">Your shareable year-in-review</h1>
             <Card>
-              <p className="text-sm text-slate-300">
+              <p className="text-sm text-white/80">
                 Private records ({privateCount}) and any insight you hid or that relies on private records are removed <strong>before</strong> anything is sent to the AI, so they cannot leak into the story.
               </p>
               <label htmlFor="tone" className="mt-3 block text-sm font-medium">Tone</label>
-              <select id="tone" value={tone} onChange={(e) => setTone(e.target.value)} className="mt-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm">
+              <select id="tone" value={tone} onChange={(e) => setTone(e.target.value)} className="mt-1 rounded-lg border border-white/15 bg-black/25 px-3 py-2 text-sm">
                 <option>warm and reflective</option>
                 <option>professional, for LinkedIn</option>
                 <option>playful and upbeat</option>
@@ -458,15 +505,35 @@ export default function Workspace({ user }: { user: string }) {
             {story && (
               <Card className="space-y-3">
                 <h2 className="text-xl font-bold">{story.title}</h2>
-                {story.paragraphs.map((p, i) => <p key={i} className="text-slate-200">{p}</p>)}
-                <ul className="list-disc pl-5 text-slate-300">{story.highlights.map((h) => <li key={h}>{h}</li>)}</ul>
-                <p className="text-xs text-slate-500">{excluded} private record{excluded === 1 ? "" : "s"} excluded from this story.</p>
+                {story.paragraphs.map((p, i) => <p key={i} className="text-white/90">{p}</p>)}
+                <ul className="list-disc pl-5 text-white/80">{story.highlights.map((h) => <li key={h}>{h}</li>)}</ul>
+                <p className="text-xs text-white/45">{excluded} private record{excluded === 1 ? "" : "s"} excluded from this story.</p>
                 <Button variant="ghost" onClick={copyStory}>Copy story</Button>
               </Card>
             )}
           </section>
         )}
       </main>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Dock */}
+      <nav aria-label="Dock" className="fixed inset-x-0 bottom-3 z-40 flex justify-center px-2">
+        <ul className="glass flex items-end gap-2 rounded-2xl px-3 pb-2 pt-2 shadow-2xl">
+          {STEPS.map((s) => (
+            <li key={s.id} className="dock-item relative">
+              <button type="button" onClick={() => go(s.id)} disabled={locked(s.id)} aria-label={s.label} aria-current={step === s.id ? "step" : undefined}
+                className={`flex h-12 w-12 items-center justify-center rounded-xl bg-gradient-to-br ${s.tint} text-2xl shadow-lg ring-1 ring-white/25 disabled:cursor-not-allowed disabled:grayscale disabled:opacity-40`}>
+                <span aria-hidden="true">{s.icon}</span>
+              </button>
+              <span className="dock-tip glass-strong absolute -top-9 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-md px-2 py-0.5 text-xs">{s.label}</span>
+              <span aria-hidden="true" className={`absolute -bottom-1.5 left-1/2 h-1 w-1 -translate-x-1/2 rounded-full ${step === s.id ? "bg-white/90" : "bg-transparent"}`} />
+            </li>
+          ))}
+        </ul>
+      </nav>
     </div>
   );
 }
