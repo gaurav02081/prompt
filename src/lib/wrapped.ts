@@ -1,4 +1,4 @@
-import { computeStats } from "./dashboard";
+import { computeStats, type CategoryStats } from "./dashboard";
 import { redactAnalysis, redactText } from "./privacy";
 import type { Analysis, Entry, MonthScore, Plan, Story } from "./types";
 
@@ -15,6 +15,60 @@ const fmtMonth = (m: string) => new Date(`${m}-01T00:00:00`).toLocaleDateString(
 
 const extreme = (months: MonthScore[], better: (a: MonthScore, b: MonthScore) => boolean) =>
   months.reduce<MonthScore | null>((best, m) => (!best || better(m, best) ? m : best), null);
+
+/** Label the dashboard gives finance records without a merchant; not worth a Wrapped mention. */
+const UNKNOWN_MERCHANT = "Unknown";
+const rupees = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
+const hours = (minutes: number) => `${Math.round(minutes / 60).toLocaleString("en-IN")} hours`;
+
+/** The month with the highest `value`, or null when every month is zero. */
+function busiest<T extends { month: string }>(months: T[], value: (m: T) => number): T | null {
+  const top = months.reduce<T | null>((best, m) => (!best || value(m) > value(best) ? m : best), null);
+  return top && value(top) > 0 ? top : null;
+}
+
+/** One slide per life category with public data: money, screen time, memories and calendar. */
+export function categorySlides(cats: CategoryStats, r: (t: string) => string): Slide[] {
+  const slides: Slide[] = [];
+  const { finance, screenTime, photos, calendar } = cats;
+  if (finance.spent > 0)
+    slides.push({
+      bg: "from-[#11998e] via-[#0b6e4f] to-[#06291f]",
+      kicker: "This year you spent",
+      big: rupees(finance.spent),
+      sub: `across ${finance.transactions} transactions${finance.received > 0 ? ` · ${rupees(finance.received)} came in` : ""}`,
+      list: finance.topMerchants
+        .filter((m) => m.label !== UNKNOWN_MERCHANT)
+        .slice(0, 3)
+        .map((m, i) => `${i + 1}. ${r(m.label)} · ${rupees(m.spent)}`),
+    });
+  const app = screenTime.topApps[0];
+  if (app && app.minutes > 0)
+    slides.push({
+      bg: "from-[#fc466b] via-[#7b2ff7] to-[#1b0b3d]",
+      kicker: "Your most-used app",
+      big: r(app.label),
+      sub: `${hours(app.minutes)} of ${hours(screenTime.totalMinutes)} on screens`,
+      list: screenTime.topApps.slice(1, 4).map((a, i) => `${i + 2}. ${r(a.label)}`),
+    });
+  const photoMonth = busiest(photos.byMonth, (m) => m.count);
+  if (photos.count > 0)
+    slides.push({
+      bg: "from-[#f857a6] via-[#ff5858] to-[#4a0f1c]",
+      kicker: "Memories captured",
+      big: `${photos.count} moments`,
+      sub: photoMonth ? `Most of them in ${fmtMonth(photoMonth.month)}` : undefined,
+    });
+  const calMonth = busiest(calendar.byMonth, (m) => m.events);
+  if (calendar.events > 0 && calMonth)
+    slides.push({
+      bg: "from-[#36d1dc] via-[#3a6fd8] to-[#0d1b4a]",
+      kicker: "Your busiest calendar month",
+      big: fmtMonth(calMonth.month),
+      sub: `${calMonth.events} of ${calendar.events} events`,
+    });
+  return slides;
+}
 
 /** Builds Wrapped slides from PUBLIC data only: private records, hidden insights and private words are excluded. */
 export function buildSlides(entries: Entry[], analysis: Analysis, story: Story | null, plan: Plan | null, privateWords: string[]): Slide[] {
@@ -60,6 +114,7 @@ export function buildSlides(entries: Entry[], analysis: Analysis, story: Story |
       big: "On repeat",
       list: stats.topThemes.slice(0, 5).map((t, i) => `${i + 1}. ${r(t.word)}`),
     });
+  slides.push(...categorySlides(stats.categories, r));
   const turning = safe.turningPoints[0];
   if (turning)
     slides.push({ bg: "from-[#00c9ff] via-[#0083b0] to-[#002f4b]", kicker: "The turning point", big: r(turning.title), sub: turning.date });

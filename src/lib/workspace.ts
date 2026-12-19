@@ -1,15 +1,14 @@
-import type { Analysis, ChatMessage, ChatReply, Entry, Insight, InsightKind, Language, Mode, Plan, Story } from "./types";
+import { buildEntries } from "./parse";
+import { isPrivateByDefault } from "./privacy";
+import type { Analysis, ChatMessage, ChatReply, Entry, Insight, InsightKind, Language, Mode, Plan, SourceDoc, Story } from "./types";
+
+export type { SourceDoc } from "./types";
 
 /**
  * Pure state model for the YearWise workspace. Every change goes through `workspaceReducer`,
  * so the rules (for example "editing an insight invalidates the plan and story") live in one
  * place and are unit-tested without rendering React.
  */
-
-export interface SourceDoc {
-  name: string;
-  content: string;
-}
 
 export type ChatTurn = ChatMessage & { reply?: ChatReply; applied?: boolean };
 
@@ -131,6 +130,27 @@ export function workspaceReducer(state: WorkspaceState, action: WorkspaceAction)
     case "reset":
       return { ...INITIAL_STATE, mode: state.mode, lang: state.lang, hydrated: state.hydrated };
   }
+}
+
+/**
+ * The user's explicit privacy choices, read back from the current records:
+ * `privateIds` = marked private; `publicIds` = default-private records (AI chats, photos) the
+ * user deliberately made public. Both survive a rebuild of the entries.
+ */
+export function privacyOverrides(entries: Entry[]): { privateIds: Set<string>; publicIds: Set<string> } {
+  const privateIds = new Set<string>();
+  const publicIds = new Set<string>();
+  for (const e of entries) {
+    if (e.private) privateIds.add(e.id);
+    else if (isPrivateByDefault(e.category)) publicIds.add(e.id);
+  }
+  return { privateIds, publicIds };
+}
+
+/** Re-parses `docs`, keeping every privacy choice the user made on `previous` (and default-private categories). */
+export function rebuildEntries(docs: SourceDoc[], previous: Entry[]): Entry[] {
+  const { privateIds, publicIds } = privacyOverrides(previous);
+  return buildEntries(docs, privateIds, publicIds);
 }
 
 /** Parses the comma-separated private-words field into the list sent to the server. */

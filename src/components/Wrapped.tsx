@@ -74,7 +74,7 @@ export default function Wrapped({ slides, onClose }: { slides: Slide[]; onClose:
           <p className="text-lg font-bold uppercase tracking-wider text-white/85">{s.kicker}</p>
           <p className="mt-3 text-5xl font-black leading-[1.02] tracking-tight break-words">{s.big}</p>
           {s.list && (
-            <ol className="mt-6 space-y-2 text-3xl font-extrabold">
+            <ol className={`mt-6 space-y-2 font-extrabold ${s.list.some((item) => item.length > 18) ? "text-xl" : "text-3xl"}`}>
               {s.list.map((item) => (
                 <li key={item}>{item}</li>
               ))}

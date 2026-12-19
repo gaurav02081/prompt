@@ -1,9 +1,11 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { buildSlides } from "@/lib/wrapped";
 import type { Insight } from "@/lib/types";
+import Tour from "./onboarding/Tour";
+import { markTourDone, shouldAutoOpenTour } from "./onboarding/tourSteps";
 import AskStep from "./steps/AskStep";
 import DataStep from "./steps/DataStep";
 import InsightsStep from "./steps/InsightsStep";
@@ -31,7 +33,29 @@ export default function Workspace({ user }: { user: string }) {
   const [step, setStep] = useState<Step>("data");
   const [question, setQuestion] = useState("");
   const [showWrapped, setShowWrapped] = useState(false);
+  // A reducer rather than useState: it is opened from a mount effect that reads localStorage.
+  const [showTour, setShowTour] = useReducer((_: boolean, open: boolean) => open, false);
   const headingRef = useRef<HTMLHeadingElement>(null);
+
+  // First visit: open the tour once. Reads localStorage after mount, so SSR and tests without storage never see it.
+  useEffect(() => {
+    let storage: Storage | null = null;
+    try {
+      storage = window.localStorage;
+    } catch {
+      storage = null;
+    }
+    if (shouldAutoOpenTour(storage)) setShowTour(true);
+  }, []);
+
+  const closeTour = useCallback(() => {
+    setShowTour(false);
+    try {
+      markTourDone(window.localStorage);
+    } catch {
+      // Storage blocked: nothing to remember.
+    }
+  }, []);
 
   const lookup = useMemo(() => new Map(entries.map((e) => [e.id, e])), [entries]);
   const privateCount = useMemo(() => entries.filter((e) => e.private).length, [entries]);
@@ -79,6 +103,8 @@ export default function Workspace({ user }: { user: string }) {
         privateRecords={privateCount}
         user={user}
         onSignOut={signOut}
+        greeting={ws.profileName}
+        onTutorial={() => setShowTour(true)}
       />
 
       <div className="px-2 pb-32 pt-11 md:px-8">
@@ -101,7 +127,7 @@ export default function Workspace({ user }: { user: string }) {
               </button>
             </div>
             <p className="pointer-events-none absolute inset-x-0 text-center text-[13px] font-semibold text-white/85">
-              {current.icon} YearWise — {current.label}
+              {ws.profileName ? `Hey ${ws.profileName} 👋 · ` : `${current.icon} `}YearWise — {current.label}
             </p>
           </div>
 
@@ -188,6 +214,8 @@ export default function Workspace({ user }: { user: string }) {
       </div>
 
       {showWrapped && analysis && <Wrapped slides={buildSlides(entries, analysis, story, plan, ws.wordList)} onClose={closeWrapped} />}
+
+      {showTour && <Tour name={ws.profileName} onClose={closeTour} />}
 
       <Dock step={step} isLocked={isLocked} onNavigate={go} />
     </div>

@@ -1,10 +1,13 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { CATEGORY_META } from "@/lib/categories";
 import { SAMPLE_DOCS, SAMPLE_PRIVATE_MATCHES } from "@/lib/sample";
-import type { Mode } from "@/lib/types";
+import type { Entry, Mode, SourceDoc } from "@/lib/types";
 import { filterEntries } from "@/lib/workspace";
-import { INPUT_CLASS, MAX_FILE_BYTES } from "../workspace/constants";
+import CategoryUploads from "../data/CategoryUploads";
+import ProfileCard from "../onboarding/ProfileCard";
+import { INPUT_CLASS } from "../workspace/constants";
 import { TASK, type WorkspaceApi } from "../workspace/useWorkspace";
 import { Button, Card, StepHeading } from "../ui";
 
@@ -12,6 +15,15 @@ interface DataStepProps {
   ws: WorkspaceApi;
   headingRef: React.Ref<HTMLHeadingElement>;
   onAnalysed: () => void;
+}
+
+/** Amount, minutes or merchant/app shown next to a record, when the parser found one. */
+function recordDetail(e: Entry): string {
+  const parts: string[] = [];
+  if (e.label) parts.push(e.label);
+  if (typeof e.amount === "number") parts.push(`${e.amount < 0 ? "−" : "+"}₹${Math.abs(e.amount).toLocaleString("en-IN")}`);
+  if (typeof e.minutes === "number") parts.push(`${e.minutes} min`);
+  return parts.join(" · ");
 }
 
 const MODES: { value: Mode; label: string }[] = [
@@ -30,22 +42,13 @@ export default function DataStep({ ws, headingRef, onAnalysed }: DataStepProps) 
   const shown = useMemo(() => filterEntries(entries, filter), [entries, filter]);
   const sources = useMemo(() => [...new Set(entries.map((e) => e.source))], [entries]);
 
-  async function onFiles(files: FileList | null) {
-    if (!files) return;
-    const added = [];
-    for (const file of Array.from(files)) {
-      if (file.size > MAX_FILE_BYTES) {
-        ws.setError(`${file.name} is larger than 500 KB and was skipped.`);
-        continue;
-      }
-      added.push({ name: file.name, content: await file.text() });
-    }
+  function addDocs(added: SourceDoc[]) {
     ws.setSources([...docs, ...added]);
   }
 
   function addPaste() {
     if (!paste.trim()) return;
-    ws.setSources([...docs, { name: `notes-${docs.length + 1}.txt`, content: paste }]);
+    ws.setSources([...docs, { name: `notes-${docs.length + 1}.txt`, content: paste, category: "journal" }]);
     setPaste("");
   }
 
@@ -58,23 +61,14 @@ export default function DataStep({ ws, headingRef, onAnalysed }: DataStepProps) 
       <StepHeading id="h-data" headingRef={headingRef}>
         Bring your year
       </StepHeading>
+      <ProfileCard profile={ws.profile} onChange={ws.setProfile} onError={ws.setError} />
       <div className="grid gap-5 md:grid-cols-2">
         <Card>
-          <h2 className="font-semibold">Upload files</h2>
+          <h2 className="font-semibold">Try it in one click</h2>
           <p className="mt-1 text-sm text-white/60">
-            Journal notes (.txt, .md), calendar exports (.ics), expense or activity CSVs, project logs (.json). Max 500 KB each.
+            The sample year covers every category: a journal, a PhonePe statement, app screen time, a calendar, photos, ChatGPT chats and a
+            sprint log.
           </p>
-          <label htmlFor="files" className="mt-3 block text-sm font-medium">
-            Choose files
-          </label>
-          <input
-            id="files"
-            type="file"
-            multiple
-            accept=".txt,.md,.csv,.ics,.json"
-            onChange={(e) => onFiles(e.target.files)}
-            className="mt-1 block w-full text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-white/15 file:px-3 file:py-1.5 file:text-white"
-          />
           <div className="mt-4 flex flex-wrap gap-2">
             <Button onClick={() => ws.setSources(SAMPLE_DOCS, SAMPLE_PRIVATE_MATCHES)}>Load a sample year</Button>
             {docs.length > 0 && (
@@ -101,6 +95,9 @@ export default function DataStep({ ws, headingRef, onAnalysed }: DataStepProps) 
           </Button>
         </Card>
       </div>
+      <Card>
+        <CategoryUploads onAdd={addDocs} onError={ws.setError} disabled={busy !== null} />
+      </Card>
 
       {docs.length > 0 && (
         <Card>
@@ -208,7 +205,12 @@ export default function DataStep({ ws, headingRef, onAnalysed }: DataStepProps) 
                     <td className="p-2 font-mono text-[#64b5ff]">{e.id}</td>
                     <td className="whitespace-nowrap p-2 text-white/60">{e.date ?? "—"}</td>
                     <td className="p-2">
+                      <span className="mr-1.5 inline-flex items-center gap-1 rounded-full bg-white/10 px-2 py-0.5 text-xs">
+                        <span aria-hidden="true">{CATEGORY_META[e.category ?? "journal"].icon}</span>
+                        {CATEGORY_META[e.category ?? "journal"].label}
+                      </span>
                       <span className="text-white/45">{e.source}:</span> {e.text}
+                      {recordDetail(e) && <span className="ml-1.5 text-xs text-[#64b5ff]">({recordDetail(e)})</span>}
                     </td>
                     <td className="p-2">
                       <input

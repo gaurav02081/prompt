@@ -48,3 +48,25 @@ describe("honesty guards", () => {
     expect(normalizeStory({ title: "Year", paragraphs: ["I ran a lot (E4, E6) [E5]."] }).paragraphs[0]).toBe("I ran a lot.");
   });
 });
+
+describe("category notes", () => {
+  it("keeps one note per known category with real evidence and honest confidence", () => {
+    const out = normalizeAnalysis(
+      {
+        categoryNotes: [
+          { category: "finance", headline: "Food spend peaks in exam months", evidence: ["E1", "E99"], confidence: "strong" },
+          { category: "finance", headline: "duplicate", evidence: ["E2"], confidence: "moderate" },
+          { category: "crypto", headline: "invented category", evidence: ["E1"] },
+          { category: "screenTime", headline: "Phone time is a guess", evidence: [], confidence: "strong" },
+          { category: "calendar", headline: "", evidence: ["E1"] },
+        ],
+      },
+      known,
+    );
+    expect(out.categoryNotes).toEqual([
+      { category: "finance", headline: "Food spend peaks in exam months", detail: "", evidence: ["E1"], confidence: "moderate" },
+      { category: "screenTime", headline: "Phone time is a guess", detail: "", evidence: [], confidence: "thin" },
+    ]);
+    expect(normalizeAnalysis({}, known).categoryNotes).toEqual([]);
+  });
+});

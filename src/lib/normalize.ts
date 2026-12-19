@@ -1,4 +1,5 @@
-import type { Analysis, ChatReply, Confidence, Insight, InsightKind, MonthScore, Plan, Story, Verdict } from "./types";
+import { isCategory } from "./categories";
+import type { Analysis, CategoryNote, ChatReply, Confidence, Insight, InsightKind, MonthScore, Plan, Story, Verdict } from "./types";
 
 const CONF: Confidence[] = ["strong", "moderate", "thin"];
 const KINDS: InsightKind[] = ["patterns", "turningPoints", "blindSpots"];
@@ -49,6 +50,24 @@ function insights(v: unknown, known: Set<string>): Insight[] {
     .slice(0, 8);
 }
 
+/** Same honesty guard as insights; known categories only, and at most one note per category. */
+export function normalizeCategoryNotes(v: unknown, known: Set<string>): CategoryNote[] {
+  const seen = new Set<string>();
+  const notes: CategoryNote[] = [];
+  for (const raw of arr(v)) {
+    const o = obj(raw);
+    const headline = str(o.headline, 160);
+    if (!isCategory(o.category) || seen.has(o.category) || !headline) continue;
+    seen.add(o.category);
+    const evidence = cleanEvidence(o.evidence, known);
+    let confidence: Confidence = CONF.includes(o.confidence as Confidence) ? (o.confidence as Confidence) : "moderate";
+    if (evidence.length === 0) confidence = "thin";
+    else if (evidence.length === 1 && confidence === "strong") confidence = "moderate";
+    notes.push({ category: o.category, headline, detail: str(o.detail, 600), evidence, confidence });
+  }
+  return notes;
+}
+
 export function normalizeAnalysis(raw: unknown, known: Set<string>): Analysis {
   const o = obj(raw);
   const months: MonthScore[] = arr(o.months)
@@ -72,6 +91,7 @@ export function normalizeAnalysis(raw: unknown, known: Set<string>): Analysis {
       .map((x) => str(x, 240))
       .filter(Boolean)
       .slice(0, 6),
+    categoryNotes: normalizeCategoryNotes(o.categoryNotes, known),
   };
 }
 

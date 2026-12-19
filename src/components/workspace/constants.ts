@@ -36,7 +36,6 @@ export const SUGGESTED_QUESTIONS = [
 export const STORY_TONES = ["warm and reflective", "professional, for LinkedIn", "playful and upbeat", "short and punchy"];
 
 export const STORAGE_KEY = "yearwise-state-v1";
-export const MAX_FILE_BYTES = 500_000;
 export const SAVE_DEBOUNCE_MS = 400;
 
 /** Shared Tailwind classes for text inputs, so every field looks and focuses the same. */

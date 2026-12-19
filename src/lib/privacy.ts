@@ -1,4 +1,13 @@
-import type { Analysis, Entry, Insight } from "./types";
+import type { Analysis, Category, Entry, Insight } from "./types";
+
+/**
+ * Categories that are private by default: AI chats and photos are analysed for the owner but
+ * left out of the story and Wrapped until the user explicitly makes a record public.
+ */
+export const DEFAULT_PRIVATE_CATEGORIES: readonly Category[] = ["aiChats", "photos"];
+
+export const isPrivateByDefault = (category: Category | undefined): boolean =>
+  category !== undefined && DEFAULT_PRIVATE_CATEGORIES.includes(category);
 
 export function publicEntries(entries: Entry[]): Entry[] {
   return entries.filter((e) => !e.private);
@@ -21,6 +30,11 @@ export function redactAnalysis(analysis: Analysis, entries: Entry[]): Analysis {
     patterns: keep(analysis.patterns),
     turningPoints: keep(analysis.turningPoints),
     blindSpots: keep(analysis.blindSpots),
+    ...(analysis.categoryNotes
+      ? {
+          categoryNotes: analysis.categoryNotes.filter((n) => n.evidence.length > 0 && !n.evidence.some((id) => privateIds.has(id))),
+        }
+      : {}),
   };
 }
 

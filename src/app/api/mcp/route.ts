@@ -21,6 +21,11 @@ const files = z
   .describe("Source documents: journal .txt/.md, calendar .ics, expense/activity .csv or project-log .json");
 const language = z.enum(["en", "hi", "hinglish"]).default("en");
 const mode = z.enum(["personal", "team"]).default("personal");
+const profile = z
+  .string()
+  .max(2000)
+  .default("")
+  .describe("Optional 'About me' self-description (name, role, goals). Context only, never evidence.");
 
 function toEntries(docs: { name: string; content: string }[], privateIds: string[] = []): Entry[] {
   return buildEntries(docs, new Set(privateIds.map((id) => id.toUpperCase())));
@@ -48,9 +53,9 @@ const mcp = createMcpHandler(
         title: "Analyze a year",
         description:
           "Find patterns, turning points, blind spots and monthly energy. Every insight cites record IDs and a confidence level; thin evidence is flagged.",
-        inputSchema: z.object({ files, mode, language }),
+        inputSchema: z.object({ files, mode, language, profile }),
       },
-      async ({ files: docs, mode: m, language: lang }) => json(await analyzeYear(toEntries(docs), m, lang)),
+      async ({ files: docs, mode: m, language: lang, profile: me }) => json(await analyzeYear(toEntries(docs), m, lang, me)),
     );
 
     server.registerTool(
@@ -58,9 +63,10 @@ const mcp = createMcpHandler(
       {
         title: "Ask about a year",
         description: "Answer a question such as 'Which months drained me most, and why?' with cited evidence.",
-        inputSchema: z.object({ files, question: z.string().min(3).max(1000), mode, language }),
+        inputSchema: z.object({ files, question: z.string().min(3).max(1000), mode, language, profile }),
       },
-      async ({ files: docs, question, mode: m, language: lang }) => json(await askYear(toEntries(docs), EMPTY, [], question, m, lang)),
+      async ({ files: docs, question, mode: m, language: lang, profile: me }) =>
+        json(await askYear(toEntries(docs), EMPTY, [], question, m, lang, me)),
     );
 
     server.registerTool(
@@ -78,12 +84,13 @@ const mcp = createMcpHandler(
           tone: z.string().max(60).default("warm and reflective"),
           mode,
           language,
+          profile,
         }),
       },
-      async ({ files: docs, private_record_ids, private_words, tone, mode: m, language: lang }) => {
+      async ({ files: docs, private_record_ids, private_words, tone, mode: m, language: lang, profile: me }) => {
         const entries = toEntries(docs, private_record_ids);
-        const analysis = await analyzeYear(entries, m, lang);
-        return json(await writeStory(entries, analysis, tone, cleanPrivateWords(private_words), m, lang));
+        const analysis = await analyzeYear(entries, m, lang, me);
+        return json(await writeStory(entries, analysis, tone, cleanPrivateWords(private_words), m, lang, me));
       },
     );
   },

@@ -21,6 +21,7 @@ const { POST: analyze } = await import("@/app/api/analyze/route");
 const { POST: chat } = await import("@/app/api/chat/route");
 const { POST: story } = await import("@/app/api/story/route");
 const { POST: plan } = await import("@/app/api/plan/route");
+const { POST: extract } = await import("@/app/api/extract/route");
 const { POST: login } = await import("@/app/api/login/route");
 const { POST: logout } = await import("@/app/api/logout/route");
 const mcp = await import("@/app/api/mcp/route");
@@ -80,6 +81,18 @@ describe("AI routes", () => {
     expect(JSON.stringify(body.story)).not.toMatch(/Priya|E1/);
   });
 
+  it("keeps the profile out of the story except a first name that is not a private word", async () => {
+    generateJson.mockResolvedValue({ title: "t", paragraphs: ["p"], highlights: [] });
+    const profile = "Name: Gaurav Karmakar\nGoals: crack a backend internship";
+    const first = await story(post({ entries, analysis, profile }));
+    expect(await first.json()).toMatchObject({ excluded: 1 });
+    const [system, user] = generateJson.mock.calls[0] as [string, string];
+    expect(system).toContain("Gaurav");
+    expect(`${system}${user}`).not.toMatch(/Karmakar|internship/);
+    await story(post({ entries, analysis, profile, privateWords: ["Gaurav"] }));
+    expect((generateJson.mock.calls[1] as string[]).join("")).not.toContain("Gaurav");
+  });
+
   it("builds a plan whose actions cite only real records", async () => {
     generateJson.mockResolvedValueOnce({
       intention: "Protect energy",
@@ -118,6 +131,46 @@ describe("AI routes", () => {
     const statuses = [];
     for (let i = 0; i < 21; i++) statuses.push((await analyze(post({ entries }))).status);
     expect(statuses.at(-1)).toBe(429);
+  });
+});
+
+describe("extract route", () => {
+  const file = { fileName: "PhonePe.pdf", mimeType: "application/pdf", data: "JVBERi0=", category: "finance" };
+
+  beforeEach(() => {
+    resetRateLimits();
+    generateJson.mockReset();
+    cookie.value = createSession("demo@yearwise.app");
+  });
+
+  it("requires a session", async () => {
+    cookie.value = undefined;
+    expect((await extract(post(file))).status).toBe(401);
+    expect(generateJson).not.toHaveBeenCalled();
+  });
+
+  it("rejects unsupported file types and oversized files", async () => {
+    const badType = await extract(post({ ...file, mimeType: "text/html" }));
+    expect(badType.status).toBe(400);
+    expect((await badType.json()).error).toMatch(/PDF/);
+    const tooBig = await extract(post({ ...file, data: "A".repeat(4_000_004) }));
+    expect(tooBig.status).toBe(400);
+    expect((await tooBig.json()).error).toMatch(/too large/);
+    expect(generateJson).not.toHaveBeenCalled();
+  });
+
+  it("returns validated rows read from the file", async () => {
+    generateJson.mockResolvedValueOnce({
+      rows: [{ date: "2026-03-12", text: "Paid to SWIGGY DEBIT ₹450", category: "finance" }],
+      note: "",
+    });
+    const res = await extract(post(file));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      rows: [{ date: "2026-03-12", text: "Paid to SWIGGY DEBIT ₹450", category: "finance" }],
+      note: "",
+    });
+    expect((generateJson.mock.calls[0] as unknown[])[3]).toEqual([{ mimeType: "application/pdf", data: "JVBERi0=" }]);
   });
 });
 

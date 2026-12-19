@@ -72,4 +72,15 @@ describe("gemini client", () => {
     vi.stubEnv("GEMINI_API_KEY", "");
     await expect(generateJson("s", "u")).rejects.toBeInstanceOf(GeminiError);
   });
+
+  it("sends inline files before the text and caches per file content", async () => {
+    fetchMock.mockImplementation(async () => ok('{"rows":[]}'));
+    await generateJson("sys-f", "user-f", 0.1, [{ mimeType: "application/pdf", data: "AAAA" }]);
+    const body = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
+    expect(body.contents[0].parts).toEqual([{ inlineData: { mimeType: "application/pdf", data: "AAAA" } }, { text: "user-f" }]);
+    await generateJson("sys-f", "user-f", 0.1, [{ mimeType: "application/pdf", data: "AAAA" }]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await generateJson("sys-f", "user-f", 0.1, [{ mimeType: "application/pdf", data: "BBBB" }]);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
 });

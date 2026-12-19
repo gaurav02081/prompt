@@ -5,7 +5,9 @@ import {
   markPrivateMatches,
   parseWordList,
   persistable,
+  privacyOverrides,
   readSavedState,
+  rebuildEntries,
   toggleSourcePrivacy,
   workspaceReducer,
   type WorkspaceState,
@@ -116,5 +118,32 @@ describe("workspace helpers", () => {
     expect(readSavedState("{not json")).toEqual({});
     expect(readSavedState("[1,2]")).toEqual({});
     expect(readSavedState(JSON.stringify({ entries: "bad", lang: "hi" }))).toMatchObject({ entries: [], docs: [], chat: [], lang: "hi" });
+  });
+});
+
+describe("privacy survives a rebuild", () => {
+  const docs = [
+    { name: "journal.md", content: "2026-01-01 a run" },
+    {
+      name: "conversations.json",
+      content: JSON.stringify([{ name: "Goa", created_at: "2026-06-10", chat_messages: [{ sender: "human", text: "Plan Goa" }] }]),
+    },
+  ];
+
+  it("starts AI chats private and remembers an explicit un-mark", () => {
+    const first = rebuildEntries(docs, []);
+    expect(first.map((e) => [e.category, e.private])).toEqual([
+      ["journal", false],
+      ["aiChats", true],
+    ]);
+    const unmarked = workspaceReducer({ ...INITIAL_STATE, entries: first }, { type: "togglePrivate", id: "E2" }).entries;
+    expect(privacyOverrides(unmarked).publicIds).toEqual(new Set(["E2"]));
+    expect(rebuildEntries(docs, unmarked)[1].private).toBe(false);
+  });
+
+  it("keeps records the user marked private", () => {
+    const first = rebuildEntries(docs, []);
+    const marked = workspaceReducer({ ...INITIAL_STATE, entries: first }, { type: "togglePrivate", id: "E1" }).entries;
+    expect(rebuildEntries(docs, marked)[0].private).toBe(true);
   });
 });

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useReducer, useState } from "react";
 import { postJson } from "@/lib/client";
-import { buildEntries } from "@/lib/parse";
+import { cleanProfile, loadProfile, parseProfileName, saveProfile } from "@/lib/profile";
 import type { Analysis, ChatReply, Plan, Story } from "@/lib/types";
 import {
   INITIAL_STATE,
@@ -10,6 +10,7 @@ import {
   parseWordList,
   persistable,
   readSavedState,
+  rebuildEntries,
   workspaceReducer,
   type SourceDoc,
 } from "@/lib/workspace";
@@ -33,11 +34,20 @@ export function useWorkspace() {
   const [busy, setBusy] = useState<Task | null>(null);
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
+  // The me.md profile has its own storage key, so "Clear everything" keeps it.
+  const [profile, setProfileState] = useReducer((_: string, next: string) => next, "");
 
   // Data stays in this browser only; restore after mount because localStorage is unavailable during SSR.
   useEffect(() => {
     dispatch({ type: "hydrate", saved: readSavedState(localStorage.getItem(STORAGE_KEY)) });
+    setProfileState(loadProfile());
   }, []);
+
+  const setProfile = useCallback((value: string) => {
+    setProfileState(value);
+    saveProfile(value);
+  }, []);
+  const profileName = useMemo(() => parseProfileName(profile), [profile]);
 
   useEffect(() => {
     // Save only after restoring, so the initial empty state never overwrites saved data.
@@ -70,8 +80,7 @@ export function useWorkspace() {
   /** Re-parses all sources into evidence records, keeping records the user already marked private. */
   const setSources = useCallback(
     (docs: SourceDoc[], privateMatches: string[] = []) => {
-      const keepPrivate = new Set(state.entries.filter((e) => e.private).map((e) => e.id));
-      const entries = markPrivateMatches(buildEntries(docs, keepPrivate), privateMatches);
+      const entries = markPrivateMatches(rebuildEntries(docs, state.entries), privateMatches);
       dispatch({ type: "setSources", docs, entries });
       setStatus(`${entries.length} records ready.`);
     },
@@ -79,7 +88,9 @@ export function useWorkspace() {
   );
 
   const { entries, analysis, mode, lang, chat } = state;
-  const common = { entries, mode, lang };
+  const cleanedProfile = cleanProfile(profile);
+  // Sent only when present; the API treats `profile` as optional context about the user.
+  const common = { entries, mode, lang, ...(cleanedProfile ? { profile: cleanedProfile } : {}) };
 
   const analyze = async (): Promise<boolean> => {
     const res = await run(TASK.analyze, () => postJson<{ analysis: Analysis }>("/api/analyze", common));
@@ -135,6 +146,9 @@ export function useWorkspace() {
     status,
     setError,
     setStatus,
+    profile,
+    profileName,
+    setProfile,
     wordList,
     setSources,
     analyze,

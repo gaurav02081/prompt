@@ -11,6 +11,9 @@ interface MenuBarProps {
   privateRecords: number;
   user: string;
   onSignOut: () => void;
+  /** First name from me.md, shown as a greeting when known. */
+  greeting?: string | null;
+  onTutorial?: () => void;
 }
 
 const LANGUAGES: { value: Language; label: string }[] = [
@@ -22,7 +25,17 @@ const LANGUAGES: { value: Language; label: string }[] = [
 const CLOCK_FORMAT: Intl.DateTimeFormatOptions = { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" };
 
 /** macOS-style menu bar: app name, AI output language, record counts, account and clock. */
-export default function MenuBar({ stepLabel, lang, onLangChange, records, privateRecords, user, onSignOut }: MenuBarProps) {
+export default function MenuBar({
+  stepLabel,
+  lang,
+  onLangChange,
+  records,
+  privateRecords,
+  user,
+  onSignOut,
+  greeting,
+  onTutorial,
+}: MenuBarProps) {
   const now = useClock();
   return (
     <header className="glass-strong fixed inset-x-0 top-0 z-40 flex h-7 items-center justify-between border-x-0 border-t-0 px-4 text-[13px]">
@@ -56,7 +69,12 @@ export default function MenuBar({ stepLabel, lang, onLangChange, records, privat
         <span className="hidden sm:inline" title="Private records">
           🔒 {privateRecords}
         </span>
-        <span className="hidden md:inline">{user}</span>
+        <span className="hidden md:inline">{greeting ?? user}</span>
+        {onTutorial && (
+          <button type="button" onClick={onTutorial} className="rounded px-1.5 hover:bg-white/15" aria-label="Open tutorial">
+            ?
+          </button>
+        )}
         <button type="button" onClick={onSignOut} className="rounded px-1.5 hover:bg-white/15">
           Sign out
         </button>

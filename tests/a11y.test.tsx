@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import axe from "axe-core";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import LoginForm from "@/components/LoginForm";
 import Workspace from "@/components/Workspace";
 import { analysis } from "./fixtures/data";
@@ -24,6 +24,11 @@ beforeAll(() => {
     disconnect() {}
   } as unknown as typeof ResizeObserver;
   window.requestAnimationFrame ??= (cb) => setTimeout(() => cb(0), 0) as unknown as number;
+});
+
+beforeEach(() => {
+  // The first-run tour has its own test below; mark it done so it does not cover the flow under test.
+  localStorage.setItem("yearwise-tour-done-v1", "1");
 });
 
 afterEach(() => {
@@ -88,5 +93,25 @@ describe("workspace flow (smoke test)", () => {
       fireEvent.click(await screen.findByRole("button", { name: /Analyse my year/ }));
     });
     expect((await screen.findByRole("alert")).textContent).toMatch(/quota/);
+  });
+});
+
+describe("first-run tour", () => {
+  it("opens on first visit as an accessible dialog, steps through and closes with Escape", async () => {
+    localStorage.removeItem("yearwise-tour-done-v1");
+    localStorage.setItem("yearwise-profile-v1", "# Gaurav Karmakar\nRole: student");
+    const { container } = render(<Workspace user="demo@yearwise.app" />);
+    const dialog = await screen.findByRole("dialog", { name: "Welcome, Gaurav" });
+    expect(dialog.getAttribute("aria-modal")).toBe("true");
+    expect(screen.getByText("1 of 6")).toBeTruthy();
+    expect(screen.getByText(/Hey Gaurav/)).toBeTruthy();
+    await expectNoA11yViolations(container);
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.getByText("2 of 6")).toBeTruthy();
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(localStorage.getItem("yearwise-tour-done-v1")).toBe("1");
+    fireEvent.click(screen.getByRole("button", { name: "Open tutorial" }));
+    expect(screen.getByRole("dialog", { name: "Welcome, Gaurav" })).toBeTruthy();
   });
 });

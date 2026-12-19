@@ -4,6 +4,6 @@ import { writeStory } from "@/lib/service";
 
 export const maxDuration = 120;
 
-export const POST = protectedRoute(storyRequest, ({ entries, analysis, tone, privateWords, mode, lang }) =>
-  writeStory(entries, analysis, tone, privateWords, mode, lang),
+export const POST = protectedRoute(storyRequest, ({ entries, analysis, tone, privateWords, mode, lang, profile }) =>
+  writeStory(entries, analysis, tone, privateWords, mode, lang, profile),
 );

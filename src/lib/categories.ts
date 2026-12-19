@@ -13,7 +13,7 @@ export const CATEGORY_META: Record<Category, { label: string; icon: string; hint
   calendar: { label: "Calendar", icon: "📅", hint: "Google Calendar .ics export or screenshots" },
   photos: { label: "Memories", icon: "📸", hint: "Google Photos Takeout JSON or a few photos" },
   aiChats: { label: "AI chats", icon: "🤖", hint: "ChatGPT or Claude conversations.json export" },
-  productivity: { label: "Productivity", icon: "✅", hint: "Task, habit or project logs (CSV, notes)" },
+  productivity: { label: "Productivity", icon: "✅", hint: "GitHub activity, task or habit logs (CSV, notes)" },
   journal: { label: "Journal", icon: "📓", hint: "Notes, diary entries, retrospectives" },
 };
 

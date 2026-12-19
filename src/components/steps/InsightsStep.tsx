@@ -43,7 +43,7 @@ export default function InsightsStep({ analysis, entries, lookup, dispatch, onCh
       </StepHeading>
       <p className="max-w-3xl text-white/80">{analysis.summary}</p>
 
-      <Dashboard stats={stats} analysis={analysis} />
+      <Dashboard stats={stats} analysis={analysis} entries={entries} lookup={lookup} />
 
       {analysis.months.length > 0 && (
         <details className="rounded-xl border border-white/10 bg-white/[0.06] p-4">
