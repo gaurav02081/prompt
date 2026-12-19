@@ -1,10 +1,12 @@
 "use client";
 
-import { Bar, CartesianGrid, Cell, ComposedChart, Line, Pie, PieChart, Tooltip, XAxis, YAxis } from "recharts";
+import { Cell, Pie, PieChart, Tooltip } from "recharts";
 import { CATEGORY_META, type Category } from "@/lib/categories";
 import type { CategoryStats, DashboardStats } from "@/lib/dashboard";
-import type { Analysis } from "@/lib/types";
-import { AXIS, ChartFigure, GRID, PANEL, Tile, fmtHours, fmtMonth, fmtRupees, tooltipStyle } from "./shared";
+import type { Analysis, Entry } from "@/lib/types";
+import CoverageHeatmap from "./CoverageHeatmap";
+import YearGlance from "./YearGlance";
+import { ChartFigure, PANEL, Tile, fmtHours, fmtMonth, fmtRupees, tooltipStyle } from "./shared";
 
 const CONF_COLORS = { strong: "#30d158", moderate: "#0a84ff", thin: "#ffd60a" };
 
@@ -29,12 +31,13 @@ export function keyNumber(category: Category, c: CategoryStats): string {
 interface OverviewProps {
   stats: DashboardStats;
   analysis: Analysis;
+  entries: Entry[];
   categories: Category[];
   onOpen: (category: Category) => void;
 }
 
-/** Overview tab: headline KPIs, energy chart, category cards and per-category headlines. */
-export default function Overview({ stats, analysis, categories, onOpen }: OverviewProps) {
+/** Overview tab: headline KPIs, the year at a glance, category cards, evidence coverage and headlines. */
+export default function Overview({ stats, analysis, entries, categories, onOpen }: OverviewProps) {
   const c = stats.categories;
   const confData = (Object.keys(CONF_COLORS) as (keyof typeof CONF_COLORS)[])
     .map((k) => ({ name: k, value: stats.confidence[k] }))
@@ -73,6 +76,8 @@ export default function Overview({ stats, analysis, categories, onOpen }: Overvi
         />
       </div>
 
+      <YearGlance stats={c} months={analysis.months} />
+
       <section aria-labelledby="h-by-cat">
         <h3 id="h-by-cat" className="mb-2 text-sm font-semibold">
           Your year by category
@@ -99,6 +104,8 @@ export default function Overview({ stats, analysis, categories, onOpen }: Overvi
         </ul>
       </section>
 
+      <CoverageHeatmap entries={entries} />
+
       {notes.length > 0 && (
         <section aria-labelledby="h-cat-notes" className={PANEL}>
           <h3 id="h-cat-notes" className="text-sm font-semibold">
@@ -116,32 +123,6 @@ export default function Overview({ stats, analysis, categories, onOpen }: Overvi
       )}
 
       <div className="grid gap-4 lg:grid-cols-3">
-        <ChartFigure
-          className="lg:col-span-2"
-          title="Energy vs activity by month"
-          hint="Bars: records logged · line: energy (−5 draining to +5 energising)"
-          summary={`Energy by month: ${stats.activity.map((a) => `${a.month} ${a.energy ?? "no score"}`).join(", ")}`}
-        >
-          <ComposedChart data={stats.activity} margin={{ top: 8, right: 8, bottom: 0, left: -20 }}>
-            <CartesianGrid stroke={GRID} vertical={false} />
-            <XAxis dataKey="month" tickFormatter={fmtMonth} {...AXIS} />
-            <YAxis yAxisId="r" {...AXIS} allowDecimals={false} />
-            <YAxis yAxisId="e" orientation="right" domain={[-5, 5]} {...AXIS} />
-            <Tooltip contentStyle={tooltipStyle} labelFormatter={(l) => fmtMonth(String(l))} />
-            <Bar yAxisId="r" dataKey="records" name="Records" fill="rgba(100,181,255,0.35)" radius={[4, 4, 0, 0]} />
-            <Line
-              yAxisId="e"
-              dataKey="energy"
-              name="Energy"
-              stroke="#ff9f0a"
-              strokeWidth={3}
-              dot={{ r: 4, fill: "#ff9f0a" }}
-              connectNulls
-              type="monotone"
-            />
-          </ComposedChart>
-        </ChartFigure>
-
         <div>
           <ChartFigure
             title="How solid are the insights?"
@@ -166,9 +147,6 @@ export default function Overview({ stats, analysis, categories, onOpen }: Overvi
             ))}
           </ul>
         </div>
-      </div>
-
-      <div className="grid gap-4 lg:grid-cols-2">
         <div className={PANEL}>
           <h3 className="text-sm font-semibold">Recurring themes</h3>
           <p className="text-xs text-white/55">Most frequent words in public records</p>

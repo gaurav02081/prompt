@@ -87,7 +87,7 @@ export default function Dashboard({ stats, analysis, entries, lookup }: Dashboar
 
       <div role="tabpanel" id={`dash-panel-${active}`} aria-labelledby={`dash-tab-${active}`} tabIndex={0}>
         {active === "overview" ? (
-          <Overview stats={stats} analysis={analysis} categories={categories} onOpen={openCategory} />
+          <Overview stats={stats} analysis={analysis} entries={entries} categories={categories} onOpen={openCategory} />
         ) : (
           <CategoryPanel
             category={active}

@@ -16,6 +16,18 @@ export const AXIS = { stroke: "rgba(255,255,255,0.5)", fontSize: 11, tickLine: f
 export const GRID = "rgba(255,255,255,0.08)";
 export const PANEL = "rounded-xl border border-white/10 bg-white/[0.06] p-4";
 
+/** Validated dark-mode categorical palette, in fixed order. Never cycle it: fold extras into "Other". */
+export const PALETTE = ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23"] as const;
+export const OTHER_COLOR = "rgba(255,255,255,0.35)";
+/** Chart surface colour, used as the 2px gap stroke between stacked segments. */
+export const SURFACE = "#1c1c22";
+
+/** Legend with labels in text colour, not the series colour. */
+export const legendProps = {
+  wrapperStyle: { fontSize: 12 },
+  formatter: (value: string) => <span style={{ color: "rgba(255,255,255,0.8)" }}>{value}</span>,
+};
+
 /** Fewer records than this and a category is flagged as thin evidence. */
 export const THIN_THRESHOLD = 3;
 
@@ -123,5 +135,32 @@ export function ThinEvidence({ count, label }: { count: number; label: string })
       ⚠ Evidence is thin: only {count} {label.toLowerCase()} record{count === 1 ? "" : "s"}. Treat these numbers as a hint, not a
       conclusion.
     </p>
+  );
+}
+
+/** Ranked horizontal bars as a real list, so the values are readable without the chart. */
+export function RankList({ title, rows, color }: { title: string; rows: { label: string; value: number; text: string }[]; color: string }) {
+  const max = Math.max(1, ...rows.map((r) => r.value));
+  return (
+    <div className={PANEL}>
+      <h4 className="text-sm font-semibold">{title}</h4>
+      {rows.length === 0 ? (
+        <p className="mt-3 text-sm text-white/60">No labelled records yet.</p>
+      ) : (
+        <ol className="mt-3 space-y-2">
+          {rows.map((r) => (
+            <li key={r.label} className="text-sm">
+              <div className="flex justify-between gap-2">
+                <span className="truncate">{r.label}</span>
+                <span className="tabular-nums text-white/70">{r.text}</span>
+              </div>
+              <div aria-hidden="true" className="mt-1 h-1.5 rounded-full bg-white/10">
+                <div className="h-full rounded-full" style={{ width: `${(r.value / max) * 100}%`, background: color }} />
+              </div>
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
   );
 }

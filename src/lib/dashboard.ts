@@ -1,4 +1,5 @@
 import { CATEGORIES, type Category } from "./categories";
+import { appMonthRows, spendType } from "./charts";
 import type { Analysis, Confidence, Entry, Insight } from "./types";
 
 export interface DashboardStats {
@@ -27,9 +28,24 @@ export interface CategoryStats {
     transactions: number;
     byMonth: { month: string; spent: number; received: number }[];
     topMerchants: { label: string; spent: number; count: number }[];
+    /** Spend by type (food, travel, ...), largest first. */
+    byType: { type: string; spent: number }[];
   };
-  screenTime: { totalMinutes: number; topApps: { label: string; minutes: number }[]; byMonth: { month: string; minutes: number }[] };
-  calendar: { events: number; totalMinutes: number; byMonth: { month: string; events: number }[] };
+  screenTime: {
+    totalMinutes: number;
+    topApps: { label: string; minutes: number }[];
+    byMonth: { month: string; minutes: number }[];
+    /** The top 5 apps of the whole year, in order; colours follow this order in every month. */
+    apps: string[];
+    /** Minutes per month for each of `apps` plus "Other". */
+    byMonthApp: ({ month: string } & Record<string, number | string>)[];
+  };
+  calendar: {
+    events: number;
+    totalMinutes: number;
+    byMonth: { month: string; events: number }[];
+    byWeekday: { day: string; events: number }[];
+  };
   photos: { count: number; byMonth: { month: string; count: number }[] };
   aiChats: { count: number; byMonth: { month: string; count: number }[]; topTopics: { word: string; count: number }[] };
 }
@@ -83,6 +99,8 @@ export function isSavingsTransfer(e: Entry): boolean {
   return SAVINGS.test(e.label ?? "") || SAVINGS.test(e.text);
 }
 
+const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
 /** Free-text categories carry themes; structured rows (₹, app minutes, photo captions) would only surface column names. */
 const THEME_CATEGORIES = new Set<Category>(["journal", "productivity", "calendar", "aiChats"]);
 
@@ -96,6 +114,9 @@ export function computeCategoryStats(entries: Entry[]): CategoryStats {
   const photos = new Map<string, MonthRow<"count">>();
   const chats = new Map<string, MonthRow<"count">>();
   const chatTexts: string[] = [];
+  const types = new Map<string, number>();
+  const appMonths = new Map<string, Map<string, number>>();
+  const weekdays = [0, 0, 0, 0, 0, 0, 0];
   let spent = 0;
   let received = 0;
   let transactions = 0;
@@ -119,14 +140,26 @@ export function computeCategoryStats(entries: Entry[]): CategoryStats {
         const label = e.label?.trim() || "Unknown";
         const m = merchants.get(label) ?? { spent: 0, count: 0 };
         merchants.set(label, { spent: m.spent + out, count: m.count + 1 });
+        const type = spendType(e.label, e.text);
+        types.set(type, (types.get(type) ?? 0) + out);
       }
     } else if (category === "screenTime") {
       screenMinutes += minutes;
       bumpMonth(screen, e.date, { minutes });
-      if (e.label?.trim()) apps.set(e.label.trim(), (apps.get(e.label.trim()) ?? 0) + minutes);
+      const app = e.label?.trim();
+      if (app) apps.set(app, (apps.get(app) ?? 0) + minutes);
+      if (e.date) {
+        const row = appMonths.get(e.date.slice(0, 7)) ?? new Map<string, number>();
+        row.set(app || "", (row.get(app || "") ?? 0) + minutes);
+        appMonths.set(e.date.slice(0, 7), row);
+      }
     } else if (category === "calendar") {
       calendarMinutes += minutes;
       bumpMonth(events, e.date, { events: 1 });
+      if (e.date && /^\d{4}-\d{2}-\d{2}/.test(e.date)) {
+        const day = new Date(`${e.date.slice(0, 10)}T00:00:00Z`).getUTCDay();
+        if (!Number.isNaN(day)) weekdays[(day + 6) % 7] += 1; // Monday first
+      }
     } else if (category === "photos") {
       bumpMonth(photos, e.date, { count: 1 });
     } else if (category === "aiChats") {
@@ -137,6 +170,10 @@ export function computeCategoryStats(entries: Entry[]): CategoryStats {
 
   const round = (rows: MonthRow<"spent" | "received">[]) =>
     rows.map((r) => ({ month: r.month, spent: Math.round(r.spent), received: Math.round(r.received) }));
+
+  const rankedApps = [...apps].map(([label, minutes]) => ({ label, minutes: Math.round(minutes) })).sort((a, b) => b.minutes - a.minutes);
+  const top5 = rankedApps.slice(0, 5).map((a) => a.label);
+  const byMonthApp = appMonthRows(appMonths, top5);
 
   return {
     counts,
@@ -149,16 +186,21 @@ export function computeCategoryStats(entries: Entry[]): CategoryStats {
         .map(([label, m]) => ({ label, spent: Math.round(m.spent), count: m.count }))
         .sort((a, b) => b.spent - a.spent)
         .slice(0, 6),
+      byType: [...types].map(([type, v]) => ({ type, spent: Math.round(v) })).sort((a, b) => b.spent - a.spent),
     },
     screenTime: {
       totalMinutes: Math.round(screenMinutes),
-      topApps: [...apps]
-        .map(([label, minutes]) => ({ label, minutes: Math.round(minutes) }))
-        .sort((a, b) => b.minutes - a.minutes)
-        .slice(0, 6),
+      topApps: rankedApps.slice(0, 6),
       byMonth: sortedMonths(screen),
+      apps: top5,
+      byMonthApp,
     },
-    calendar: { events: counts.calendar, totalMinutes: Math.round(calendarMinutes), byMonth: sortedMonths(events) },
+    calendar: {
+      events: counts.calendar,
+      totalMinutes: Math.round(calendarMinutes),
+      byMonth: sortedMonths(events),
+      byWeekday: WEEKDAYS.map((day, i) => ({ day, events: weekdays[i] })),
+    },
     photos: { count: counts.photos, byMonth: sortedMonths(photos) },
     aiChats: { count: counts.aiChats, byMonth: sortedMonths(chats), topTopics: topWords(chatTexts, 8) },
   };
