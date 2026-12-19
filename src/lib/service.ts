@@ -14,7 +14,14 @@ export async function analyzeYear(entries: Entry[], mode: Mode, lang: Language):
   return normalizeAnalysis(await generateJson(system, user, 0.3), ids(entries));
 }
 
-export async function askYear(entries: Entry[], analysis: Analysis, history: ChatMessage[], question: string, mode: Mode, lang: Language): Promise<ChatReply> {
+export async function askYear(
+  entries: Entry[],
+  analysis: Analysis,
+  history: ChatMessage[],
+  question: string,
+  mode: Mode,
+  lang: Language,
+): Promise<ChatReply> {
   const { system, user } = chatPrompt(entries, analysis, history, question, mode, lang);
   return normalizeChat(await generateJson(system, user, 0.4), ids(entries));
 }
@@ -30,7 +37,14 @@ export class NothingToShareError extends Error {}
  * Writes the public story. Privacy is enforced in code: private records, insights that rely on them
  * and private words are removed before the model is called, and redacted again on the way out.
  */
-export async function writeStory(entries: Entry[], analysis: Analysis, tone: string, privateWords: string[], mode: Mode, lang: Language): Promise<{ story: Story; excluded: number }> {
+export async function writeStory(
+  entries: Entry[],
+  analysis: Analysis,
+  tone: string,
+  privateWords: string[],
+  mode: Mode,
+  lang: Language,
+): Promise<{ story: Story; excluded: number }> {
   const shareable = redactEntries(publicEntries(entries), privateWords);
   if (shareable.length === 0) throw new NothingToShareError("Everything is marked private, so there is nothing to share.");
   const safeAnalysis = JSON.parse(redactText(JSON.stringify(redactAnalysis(analysis, entries)), privateWords)) as Analysis;

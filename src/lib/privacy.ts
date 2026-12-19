@@ -29,7 +29,14 @@ const MASK = "[private]";
 /** Cleans a user-supplied list of private words/phrases (trimmed, de-duplicated, max 50). */
 export function cleanPrivateWords(v: unknown): string[] {
   if (!Array.isArray(v)) return [];
-  return [...new Set(v.filter((w): w is string => typeof w === "string").map((w) => w.trim()).filter((w) => w.length >= 2))].slice(0, 50);
+  return [
+    ...new Set(
+      v
+        .filter((w): w is string => typeof w === "string")
+        .map((w) => w.trim())
+        .filter((w) => w.length >= 2),
+    ),
+  ].slice(0, 50);
 }
 
 function escapeRegExp(s: string): string {

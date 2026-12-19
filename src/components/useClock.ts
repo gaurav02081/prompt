@@ -9,7 +9,10 @@ export function useClock(): Date | null {
     const tick = () => setNow(new Date());
     const first = setTimeout(tick, 0);
     const id = setInterval(tick, 15_000);
-    return () => { clearTimeout(first); clearInterval(id); };
+    return () => {
+      clearTimeout(first);
+      clearInterval(id);
+    };
   }, []);
   return now;
 }

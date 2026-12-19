@@ -12,7 +12,13 @@ async function Gate() {
 
 export default function Home() {
   return (
-    <Suspense fallback={<p className="p-8 text-slate-400" role="status">Loading YearWise…</p>}>
+    <Suspense
+      fallback={
+        <p className="p-8 text-slate-400" role="status">
+          Loading YearWise…
+        </p>
+      }
+    >
       <Gate />
     </Suspense>
   );

@@ -16,7 +16,10 @@ describe("extractDate", () => {
 
 describe("parseCsv", () => {
   it("handles quotes, commas and escaped quotes", () => {
-    expect(parseCsv('a,b\n"x, y","say ""hi"""\n')).toEqual([["a", "b"], ["x, y", 'say "hi"']]);
+    expect(parseCsv('a,b\n"x, y","say ""hi"""\n')).toEqual([
+      ["a", "b"],
+      ["x, y", 'say "hi"'],
+    ]);
   });
 });
 

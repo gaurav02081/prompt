@@ -8,7 +8,9 @@ const entries: Entry[] = [
 ];
 
 const analysis: Analysis = {
-  headline: "h", summary: "s", dataGaps: [],
+  headline: "h",
+  summary: "s",
+  dataGaps: [],
   months: [
     { month: "2026-01", energy: 3, note: "", evidence: ["E1"] },
     { month: "2026-02", energy: -3, note: "", evidence: ["E2"] },
@@ -18,7 +20,8 @@ const analysis: Analysis = {
     { title: "uses private", detail: "", evidence: ["E1", "E2"], confidence: "moderate" },
     { title: "hidden by user", detail: "", evidence: ["E1"], confidence: "moderate", private: true },
   ],
-  turningPoints: [], blindSpots: [],
+  turningPoints: [],
+  blindSpots: [],
 };
 
 describe("privacy", () => {

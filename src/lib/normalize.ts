@@ -10,7 +10,13 @@ const obj = (v: unknown): Record<string, unknown> => (typeof v === "object" && v
 
 /** Keep only evidence IDs that really exist in the user's data (stops invented citations). */
 export function cleanEvidence(v: unknown, known: Set<string>): string[] {
-  return [...new Set(arr(v).map((x) => str(x, 10).toUpperCase()).filter((id) => known.has(id)))].slice(0, 8);
+  return [
+    ...new Set(
+      arr(v)
+        .map((x) => str(x, 10).toUpperCase())
+        .filter((id) => known.has(id)),
+    ),
+  ].slice(0, 8);
 }
 
 /** Honesty guard: an insight with fewer than 2 real citations can never be "strong"; none means "thin". */
@@ -26,13 +32,21 @@ export function normalizeInsight(raw: unknown, known: Set<string>): Insight | nu
   if (evidence.length === 0) caveat = caveat ?? "No direct evidence in your data supports this — treat it as a guess.";
   const date = str(o.date, 10) || undefined;
   return {
-    title, detail: str(o.detail), evidence, confidence,
-    ...(caveat ? { caveat } : {}), ...(date ? { date } : {}), ...(o.private === true ? { private: true } : {}),
+    title,
+    detail: str(o.detail),
+    evidence,
+    confidence,
+    ...(caveat ? { caveat } : {}),
+    ...(date ? { date } : {}),
+    ...(o.private === true ? { private: true } : {}),
   };
 }
 
 function insights(v: unknown, known: Set<string>): Insight[] {
-  return arr(v).map((x) => normalizeInsight(x, known)).filter((x): x is Insight => x !== null).slice(0, 8);
+  return arr(v)
+    .map((x) => normalizeInsight(x, known))
+    .filter((x): x is Insight => x !== null)
+    .slice(0, 8);
 }
 
 export function normalizeAnalysis(raw: unknown, known: Set<string>): Analysis {
@@ -54,7 +68,10 @@ export function normalizeAnalysis(raw: unknown, known: Set<string>): Analysis {
     patterns: insights(o.patterns, known),
     turningPoints: insights(o.turningPoints, known),
     blindSpots: insights(o.blindSpots, known),
-    dataGaps: arr(o.dataGaps).map((x) => str(x, 240)).filter(Boolean).slice(0, 6),
+    dataGaps: arr(o.dataGaps)
+      .map((x) => str(x, 240))
+      .filter(Boolean)
+      .slice(0, 6),
   };
 }
 
@@ -86,19 +103,30 @@ export function normalizePlan(raw: unknown, known: Set<string>): Plan {
   const o = obj(raw);
   return {
     intention: str(o.intention, 300),
-    quarters: arr(o.quarters).slice(0, 4).map((q) => {
-      const qo = obj(q);
-      return {
-        quarter: str(qo.quarter, 20),
-        focus: str(qo.focus, 200),
-        actions: arr(qo.actions).slice(0, 4).map((a) => {
-          const ao = obj(a);
-          return { action: str(ao.action, 240), why: str(ao.why, 300), evidence: cleanEvidence(ao.evidence, known) };
-        }).filter((a) => a.action),
-      };
-    }),
-    stopDoing: arr(o.stopDoing).map((x) => str(x, 200)).filter(Boolean).slice(0, 5),
-    risks: arr(o.risks).map((x) => str(x, 200)).filter(Boolean).slice(0, 5),
+    quarters: arr(o.quarters)
+      .slice(0, 4)
+      .map((q) => {
+        const qo = obj(q);
+        return {
+          quarter: str(qo.quarter, 20),
+          focus: str(qo.focus, 200),
+          actions: arr(qo.actions)
+            .slice(0, 4)
+            .map((a) => {
+              const ao = obj(a);
+              return { action: str(ao.action, 240), why: str(ao.why, 300), evidence: cleanEvidence(ao.evidence, known) };
+            })
+            .filter((a) => a.action),
+        };
+      }),
+    stopDoing: arr(o.stopDoing)
+      .map((x) => str(x, 200))
+      .filter(Boolean)
+      .slice(0, 5),
+    risks: arr(o.risks)
+      .map((x) => str(x, 200))
+      .filter(Boolean)
+      .slice(0, 5),
   };
 }
 
@@ -106,11 +134,21 @@ export function normalizePlan(raw: unknown, known: Set<string>): Plan {
 export function normalizeStory(raw: unknown): Story {
   const o = obj(raw);
   const scrub = (s: string) =>
-    s.replace(/[([]\s*E\d+(?:\s*,\s*E\d+)*\s*[)\]]/g, "").replace(/\bE\d+\b/g, "")
-      .replace(/\s+([.,;:!?])/g, "$1").replace(/\s{2,}/g, " ").trim();
+    s
+      .replace(/[([]\s*E\d+(?:\s*,\s*E\d+)*\s*[)\]]/g, "")
+      .replace(/\bE\d+\b/g, "")
+      .replace(/\s+([.,;:!?])/g, "$1")
+      .replace(/\s{2,}/g, " ")
+      .trim();
   return {
     title: scrub(str(o.title, 160)) || "My year in review",
-    paragraphs: arr(o.paragraphs).map((p) => scrub(str(p, 1500))).filter(Boolean).slice(0, 8),
-    highlights: arr(o.highlights).map((h) => scrub(str(h, 200))).filter(Boolean).slice(0, 6),
+    paragraphs: arr(o.paragraphs)
+      .map((p) => scrub(str(p, 1500)))
+      .filter(Boolean)
+      .slice(0, 8),
+    highlights: arr(o.highlights)
+      .map((h) => scrub(str(h, 200)))
+      .filter(Boolean)
+      .slice(0, 6),
   };
 }

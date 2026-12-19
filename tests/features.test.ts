@@ -3,7 +3,7 @@ import { computeStats } from "@/lib/dashboard";
 import { normalizeChat } from "@/lib/normalize";
 import { cleanPrivateWords, redactEntries, redactText } from "@/lib/privacy";
 import { languageRule } from "@/lib/prompts";
-import { buildSlides } from "@/components/Wrapped";
+import { buildSlides } from "@/lib/wrapped";
 import type { Analysis, Entry } from "@/lib/types";
 
 const known = new Set(["E1", "E2", "E3"]);
@@ -15,7 +15,9 @@ const entries: Entry[] = [
 ];
 
 const analysis: Analysis = {
-  headline: "A year of running", summary: "", dataGaps: [],
+  headline: "A year of running",
+  summary: "",
+  dataGaps: [],
   months: [
     { month: "2026-01", energy: 4, note: "Great start with Priya", evidence: ["E1"] },
     { month: "2026-02", energy: -3, note: "Therapy month", evidence: ["E2"] },
@@ -49,7 +51,9 @@ describe("challenge verdicts", () => {
     expect(r.revision).toBeNull();
   });
   it("keeps a kept verdict with a target", () => {
-    expect(normalizeChat({ verdict: "kept", answer: "Holds", evidence: ["E1"], revision: { kind: "patterns", index: 0 } }, known).verdict).toBe("kept");
+    expect(
+      normalizeChat({ verdict: "kept", answer: "Holds", evidence: ["E1"], revision: { kind: "patterns", index: 0 } }, known).verdict,
+    ).toBe("kept");
   });
   it("degrades incomplete verdicts to a plain answer", () => {
     expect(normalizeChat({ verdict: "revised", answer: "x" }, known).verdict).toBe("answer");

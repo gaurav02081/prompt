@@ -1,75 +1,57 @@
 import "server-only";
 import { cookies } from "next/headers";
 import { NextResponse, connection } from "next/server";
+import type { z } from "zod";
 import { SESSION_COOKIE, verifySession } from "./auth";
 import { GeminiError } from "./gemini";
+import { rateLimited } from "./rateLimit";
+import { describeIssue } from "./schemas";
 import { NothingToShareError } from "./service";
-import { MAX_ENTRIES, MAX_ENTRY_CHARS } from "./parse";
-import type { Entry, Language, Mode } from "./types";
 
-const hits = new Map<string, number[]>();
-const WINDOW_MS = 60_000;
-const LIMIT = 20;
+export { rateLimited } from "./rateLimit";
 
-/** Simple per-user sliding-window rate limit to protect the AI quota. */
-export function rateLimited(key: string, now = Date.now()): boolean {
-  const recent = (hits.get(key) ?? []).filter((t) => now - t < WINDOW_MS);
-  recent.push(now);
-  hits.set(key, recent);
-  return recent.length > LIMIT;
-}
-
+/** Returns the signed-in user's email, or null. */
 export async function requireUser(): Promise<string | null> {
   await connection(); // session expiry depends on the current time: always evaluate per request
   const store = await cookies();
   return verifySession(store.get(SESSION_COOKIE)?.value);
 }
 
-export function bad(message: string, status = 400) {
+export function errorResponse(message: string, status = 400) {
   return NextResponse.json({ error: message }, { status });
 }
 
-/** Validates entries coming from the browser: shape, size and ID format. */
-export function parseEntries(v: unknown): Entry[] | null {
-  if (!Array.isArray(v) || v.length === 0 || v.length > MAX_ENTRIES) return null;
-  const out: Entry[] = [];
-  for (const raw of v) {
-    if (typeof raw !== "object" || raw === null) return null;
-    const e = raw as Record<string, unknown>;
-    if (typeof e.id !== "string" || !/^E\d{1,4}$/.test(e.id) || typeof e.text !== "string") return null;
-    out.push({
-      id: e.id,
-      text: e.text.slice(0, MAX_ENTRY_CHARS),
-      source: typeof e.source === "string" ? e.source.slice(0, 80) : "pasted",
-      date: typeof e.date === "string" ? e.date.slice(0, 10) : null,
-      private: e.private === true,
-    });
-  }
-  return out;
+/** Maps known domain errors to HTTP responses; anything else is logged and hidden from the client. */
+function toErrorResponse(err: unknown) {
+  if (err instanceof GeminiError) return errorResponse(err.message, err.status);
+  if (err instanceof NothingToShareError) return errorResponse(err.message);
+  console.error("[api] unexpected error", err);
+  return errorResponse("Something went wrong on our side.", 500);
 }
 
-export const parseMode = (v: unknown): Mode => (v === "team" ? "team" : "personal");
-export const parseLang = (v: unknown): Language => (v === "hi" || v === "hinglish" ? v : "en");
-
-/** Wraps a route handler with auth, JSON parsing, rate limiting and error mapping. */
-export function protectedRoute(handler: (body: Record<string, unknown>) => Promise<NextResponse>) {
-  return async (req: Request) => {
+/**
+ * Builds a POST handler that signs in the user, rate-limits, parses and validates the JSON body
+ * with `schema`, then calls `handler` with fully typed input. One place for all cross-cutting concerns.
+ */
+export function protectedRoute<S extends z.ZodType>(schema: S, handler: (input: z.output<S>) => Promise<unknown>) {
+  return async (req: Request): Promise<NextResponse> => {
     const user = await requireUser();
-    if (!user) return bad("Please sign in first.", 401);
-    if (rateLimited(user)) return bad("Too many requests, slow down a little.", 429);
-    let body: Record<string, unknown>;
+    if (!user) return errorResponse("Please sign in first.", 401);
+    if (rateLimited(user)) return errorResponse("Too many requests, slow down a little.", 429);
+
+    let body: unknown;
     try {
-      body = (await req.json()) as Record<string, unknown>;
+      body = await req.json();
     } catch {
-      return bad("Invalid JSON body.");
+      return errorResponse("Invalid JSON body.");
     }
+    const parsed = schema.safeParse(body);
+    if (!parsed.success) return errorResponse(describeIssue(parsed.error));
+
     try {
-      return await handler(body);
+      return NextResponse.json(await handler(parsed.data));
     } catch (err) {
-      if (err instanceof GeminiError) return bad(err.message, err.status);
-      if (err instanceof NothingToShareError) return bad(err.message);
-      console.error(err);
-      return bad("Something went wrong on our side.", 500);
+      return toErrorResponse(err);
     }
   };
 }

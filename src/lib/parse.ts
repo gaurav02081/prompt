@@ -4,8 +4,18 @@ export const MAX_ENTRIES = 400;
 export const MAX_ENTRY_CHARS = 600;
 
 const MONTHS: Record<string, string> = {
-  jan: "01", feb: "02", mar: "03", apr: "04", may: "05", jun: "06",
-  jul: "07", aug: "08", sep: "09", oct: "10", nov: "11", dec: "12",
+  jan: "01",
+  feb: "02",
+  mar: "03",
+  apr: "04",
+  may: "05",
+  jun: "06",
+  jul: "07",
+  aug: "08",
+  sep: "09",
+  oct: "10",
+  nov: "11",
+  dec: "12",
 };
 
 /** Extract the first recognisable date (ISO, D/M/Y or "Mar 14") as YYYY-MM-DD or YYYY-MM. */
@@ -40,14 +50,19 @@ export function parseCsv(input: string): string[][] {
   for (let i = 0; i < input.length; i++) {
     const ch = input[i];
     if (quoted) {
-      if (ch === '"' && input[i + 1] === '"') { cell += '"'; i++; }
-      else if (ch === '"') quoted = false;
+      if (ch === '"' && input[i + 1] === '"') {
+        cell += '"';
+        i++;
+      } else if (ch === '"') quoted = false;
       else cell += ch;
     } else if (ch === '"') quoted = true;
-    else if (ch === ",") { row.push(cell); cell = ""; }
-    else if (ch === "\n" || ch === "\r") {
+    else if (ch === ",") {
+      row.push(cell);
+      cell = "";
+    } else if (ch === "\n" || ch === "\r") {
       if (ch === "\r" && input[i + 1] === "\n") i++;
-      row.push(cell); cell = "";
+      row.push(cell);
+      cell = "";
       if (row.some((c) => c.trim() !== "")) rows.push(row);
       row = [];
     } else cell += ch;
@@ -84,13 +99,16 @@ function fromCsv(content: string, source: string): Draft[] {
 
 function fromIcs(content: string, source: string): Draft[] {
   const unfolded = content.replace(/\r?\n[ \t]/g, "");
-  return unfolded.split("BEGIN:VEVENT").slice(1).map((block) => {
-    const get = (key: string) => block.match(new RegExp(`^${key}[^:]*:(.*)$`, "m"))?.[1]?.trim() ?? "";
-    const start = get("DTSTART");
-    const date = start ? `${start.slice(0, 4)}-${start.slice(4, 6)}-${start.slice(6, 8)}` : null;
-    const text = [get("SUMMARY"), get("DESCRIPTION")].filter(Boolean).join(" — ").replace(/\\n/g, " ");
-    return { source, date, text: clip(`Calendar event: ${text || "(untitled)"}`) };
-  });
+  return unfolded
+    .split("BEGIN:VEVENT")
+    .slice(1)
+    .map((block) => {
+      const get = (key: string) => block.match(new RegExp(`^${key}[^:]*:(.*)$`, "m"))?.[1]?.trim() ?? "";
+      const start = get("DTSTART");
+      const date = start ? `${start.slice(0, 4)}-${start.slice(4, 6)}-${start.slice(6, 8)}` : null;
+      const text = [get("SUMMARY"), get("DESCRIPTION")].filter(Boolean).join(" — ").replace(/\\n/g, " ");
+      return { source, date, text: clip(`Calendar event: ${text || "(untitled)"}`) };
+    });
 }
 
 function fromJson(content: string, source: string): Draft[] {
@@ -98,7 +116,8 @@ function fromJson(content: string, source: string): Draft[] {
     const data: unknown = JSON.parse(content);
     const list = Array.isArray(data) ? data : [data];
     return fromRecords(
-      list.filter((x): x is Record<string, unknown> => typeof x === "object" && x !== null)
+      list
+        .filter((x): x is Record<string, unknown> => typeof x === "object" && x !== null)
         .map((o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, typeof v === "string" ? v : JSON.stringify(v)]))),
       source,
     );
@@ -110,7 +129,9 @@ function fromJson(content: string, source: string): Draft[] {
 function fromText(content: string, source: string): Draft[] {
   // Split on blank lines, or on lines that start with a date / markdown heading.
   const blocks = content
-    .split(/\n\s*\n|\n(?=\s*(?:#{1,6}\s|[-*]\s*)?(?:20\d{2}[-/.]\d{1,2}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,2}))/i)
+    .split(
+      /\n\s*\n|\n(?=\s*(?:#{1,6}\s|[-*]\s*)?(?:20\d{2}[-/.]\d{1,2}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,2}))/i,
+    )
     .map((b) => b.trim())
     .filter((b) => b.length > 2);
   return blocks.map((b) => ({ source, date: extractDate(b), text: clip(b) }));

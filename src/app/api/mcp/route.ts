@@ -1,6 +1,7 @@
 import { createMcpHandler } from "mcp-handler";
 import { z } from "zod";
-import { rateLimited } from "@/lib/api";
+import { safeEqual } from "@/lib/auth";
+import { rateLimited } from "@/lib/rateLimit";
 import { buildEntries } from "@/lib/parse";
 import { cleanPrivateWords } from "@/lib/privacy";
 import { analyzeYear, askYear, writeStory } from "@/lib/service";
@@ -13,7 +14,10 @@ export const maxDuration = 120;
  * can run the same honest, evidence-backed analysis. Protected by a bearer token (MCP_TOKEN).
  */
 
-const files = z.array(z.object({ name: z.string().max(120), content: z.string().max(200_000) })).min(1).max(10)
+const files = z
+  .array(z.object({ name: z.string().max(120), content: z.string().max(200_000) }))
+  .min(1)
+  .max(10)
   .describe("Source documents: journal .txt/.md, calendar .ics, expense/activity .csv or project-log .json");
 const language = z.enum(["en", "hi", "hinglish"]).default("en");
 const mode = z.enum(["personal", "team"]).default("personal");
@@ -42,7 +46,8 @@ const mcp = createMcpHandler(
       "analyze_year",
       {
         title: "Analyze a year",
-        description: "Find patterns, turning points, blind spots and monthly energy. Every insight cites record IDs and a confidence level; thin evidence is flagged.",
+        description:
+          "Find patterns, turning points, blind spots and monthly energy. Every insight cites record IDs and a confidence level; thin evidence is flagged.",
         inputSchema: z.object({ files, mode, language }),
       },
       async ({ files: docs, mode: m, language: lang }) => json(await analyzeYear(toEntries(docs), m, lang)),
@@ -65,7 +70,10 @@ const mcp = createMcpHandler(
         description: "Write a public year-in-review. Private record IDs and private words are removed in code before the AI sees anything.",
         inputSchema: z.object({
           files,
-          private_record_ids: z.array(z.string().regex(/^E\d+$/i)).max(400).default([]),
+          private_record_ids: z
+            .array(z.string().regex(/^E\d+$/i))
+            .max(400)
+            .default([]),
           private_words: z.array(z.string().max(60)).max(50).default([]),
           tone: z.string().max(60).default("warm and reflective"),
           mode,
@@ -85,8 +93,11 @@ const mcp = createMcpHandler(
 async function handler(req: Request): Promise<Response> {
   const token = process.env.MCP_TOKEN;
   const auth = req.headers.get("authorization") ?? "";
-  if (!token || auth !== `Bearer ${token}`) {
-    return Response.json({ error: "Unauthorized: send Authorization: Bearer <MCP_TOKEN>" }, { status: 401, headers: { "WWW-Authenticate": "Bearer" } });
+  if (!token || !safeEqual(auth, `Bearer ${token}`)) {
+    return Response.json(
+      { error: "Unauthorized: send Authorization: Bearer <MCP_TOKEN>" },
+      { status: 401, headers: { "WWW-Authenticate": "Bearer" } },
+    );
   }
   if (rateLimited("mcp")) return Response.json({ error: "Too many requests" }, { status: 429 });
   return mcp(req);
