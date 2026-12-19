@@ -134,3 +134,46 @@ describe("private by default", () => {
     expect(buildEntries(docs, new Set(), new Set(["E2"]))[1].private).toBe(false);
   });
 });
+
+describe("real-world bank CSV exports", () => {
+  it("skips the title rows above a PhonePe header and drops reference numbers", () => {
+    const csv = [
+      "Transaction Statement for +910000000000",
+      "Duration,01 Dec 2025 - 18 Dec 2026",
+      "",
+      "Date,Time,Transaction Details,Transaction ID,UTR,Transaction Type,Credit/debit instrument,Amount",
+      "2026-03-12,\t21:04,Paid to Prakash hotel,AC123,456,Debit,XXXX1234,120.00",
+      "2026-03-13,\t09:00,Received from ******1234,T999,789,Credit,XXXX1234,500",
+    ].join("\n");
+    const [paid, got] = parseDocument("PhonePe_Transaction_Statement.csv", csv, "finance");
+    expect(paid).toMatchObject({ date: "2026-03-12", amount: -120, label: "Prakash hotel", category: "finance" });
+    expect(got.amount).toBe(500);
+    expect(paid.text).not.toMatch(/AC123|XXXX1234|UTR/);
+  });
+});
+
+describe("large statements are summarised, not sampled", () => {
+  const header = "Date,Transaction Details,Transaction Type,Amount";
+  const rows = Array.from({ length: 600 }, (_, i) => {
+    const month = String((i % 12) + 1).padStart(2, "0");
+    const merchant = i % 3 === 0 ? "Swiggy" : `Shop ${i % 40}`;
+    return `2026-${month}-10,Paid to ${merchant},Debit,10`;
+  }).concat(["2026-01-01,Received from Employer,Credit,50000"]);
+  const drafts = parseDocument("PhonePe.csv", [header, ...rows].join("\n"), "finance");
+
+  it("keeps every rupee while staying well under the evidence cap", () => {
+    expect(drafts.length).toBeLessThanOrEqual(120);
+    const spent = drafts.filter((d) => (d.amount ?? 0) < 0).reduce((s, d) => s - d.amount!, 0);
+    expect(spent).toBe(6000);
+    expect(drafts.filter((d) => (d.amount ?? 0) > 0).reduce((s, d) => s + d.amount!, 0)).toBe(50000);
+  });
+  it("names top merchants per month and folds the long tail", () => {
+    const swiggyJan = drafts.find((d) => d.label === "Swiggy" && d.date === "2026-01");
+    expect(swiggyJan?.text).toMatch(/payments to Swiggy in Jan 2026: ₹\d+ total/);
+    expect(drafts.some((d) => d.label === "other merchants")).toBe(true);
+    expect(drafts.find((d) => d.label === "Employer")?.date).toBe("2026-01-01"); // single credit keeps its record
+  });
+  it("leaves small statements untouched", () => {
+    expect(parseDocument("p.csv", [header, ...rows.slice(0, 50)].join("\n"), "finance")).toHaveLength(50);
+  });
+});

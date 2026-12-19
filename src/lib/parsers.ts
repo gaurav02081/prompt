@@ -108,12 +108,15 @@ const toNumber = (v: string): number | null => {
   return v.trim() !== "" && Number.isFinite(n) ? n : null;
 };
 
+/** Reference numbers and masked card digits: noise for the reader, and nothing the AI needs to see. */
+const NOISE_KEY = /^(transaction id|txn id|utr|utr no\.?|reference( no\.?)?|ref( no\.?)?|credit\/debit instrument|instrument)$/i;
+
 function fromRecords(records: Record<string, string>[], source: string): Draft[] {
   return records.map((rec) => {
     const keys = Object.keys(rec);
     const dateKey = keys.find((k) => /date|day|when|start|time|month/i.test(k));
     const text = Object.entries(rec)
-      .filter(([, v]) => String(v ?? "").trim() !== "")
+      .filter(([k, v]) => String(v ?? "").trim() !== "" && !NOISE_KEY.test(k.trim()))
       .map(([k, v]) => `${k}: ${v}`)
       .join("; ");
     const draft: Draft = { source, date: extractDate(dateKey ? String(rec[dateKey]) : text), text: clip(text) };
@@ -142,8 +145,15 @@ function fromRecords(records: Record<string, string>[], source: string): Draft[]
   });
 }
 
+/** Bank exports (e.g. PhonePe) put a title and period above the real header: it is the first row with 3+ named columns. */
+function headerIndex(rows: string[][]): number {
+  const i = rows.slice(0, 15).findIndex((r) => r.filter((c) => /[a-z]/i.test(c)).length >= 3);
+  return Math.max(i, 0);
+}
+
 function fromCsv(content: string, source: string): Draft[] {
-  const [header, ...rows] = parseCsv(content);
+  const all = parseCsv(content);
+  const [header, ...rows] = all.slice(headerIndex(all));
   if (!header) return [];
   const records = rows.map((r) => Object.fromEntries(header.map((h, i) => [h.trim() || `col${i + 1}`, r[i] ?? ""])));
   return fromRecords(records, source);

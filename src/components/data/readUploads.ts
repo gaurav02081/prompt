@@ -57,7 +57,12 @@ export async function readUploads(files: File[], category: Category, progress: (
     const tooBig = sizeError(file.name, kind, file.size);
     if (tooBig) out.errors.push(tooBig);
     else if (kind === "image") images.push(file);
-    else if (kind === "unsupported") out.errors.push(`${file.name} is not a supported file type.`);
+    else if (kind === "unsupported")
+      out.errors.push(
+        /\.zip$/i.test(file.name)
+          ? `${file.name} is a zip: double-click it to unzip, then upload the .ics (calendar) or .json (chats) files inside.`
+          : `${file.name} is not a supported file type.`,
+      );
     else {
       try {
         const { doc, note } = await readSingle(file, kind, category, progress);

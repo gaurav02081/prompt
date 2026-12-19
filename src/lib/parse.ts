@@ -2,6 +2,7 @@ import { detectCategory, extractAmount, extractMinutes, type Category } from "./
 import { spreadSample } from "./chatImport";
 import { appName, payee, rawDrafts, type Draft } from "./parsers";
 import { isPrivateByDefault } from "./privacy";
+import { rollupFinance } from "./rollup";
 import type { Entry, SourceDoc } from "./types";
 
 export { MAX_ENTRY_CHARS, extractDate, parseCsv, type Draft } from "./parsers";
@@ -37,7 +38,8 @@ function enrich(draft: Draft, slot?: Category): Draft {
 export function parseDocument(name: string, content: string, category?: Category): Draft[] {
   const trimmed = content.trim();
   if (!trimmed) return [];
-  return rawDrafts(name, trimmed).map((d) => enrich(d, category));
+  // Large statements are summarised per merchant and month, so ₹ totals stay exact under the evidence cap.
+  return rollupFinance(rawDrafts(name, trimmed).map((d) => enrich(d, category)));
 }
 
 /**
