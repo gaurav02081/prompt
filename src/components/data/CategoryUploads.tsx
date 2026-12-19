@@ -6,6 +6,7 @@ import type { SourceDoc } from "@/lib/types";
 import { ACCEPT } from "@/lib/upload";
 import GithubImport from "./GithubImport";
 import { readUploads } from "./readUploads";
+import Spinner from "./Spinner";
 
 interface CategoryUploadsProps {
   /** Called once per batch with the new docs (already tagged with their slot's category). */
@@ -28,20 +29,28 @@ const HOW_TO: Record<Category, string> = {
 /** "Bring your year, by category": one labelled upload slot per life category. */
 export default function CategoryUploads({ onAdd, onError, disabled }: CategoryUploadsProps) {
   const [progress, setProgress] = useState("");
-  const [working, setWorking] = useState(false);
+  const [busy, setBusy] = useState<Category | null>(null);
+  const working = busy !== null;
 
   async function onFiles(category: Category, input: HTMLInputElement) {
     const files = Array.from(input.files ?? []);
     input.value = ""; // lets the same file be chosen again
     if (!files.length) return;
-    setWorking(true);
-    const { docs, notes, errors, read } = await readUploads(files, category, setProgress);
-    if (docs.length) onAdd(docs);
-    if (errors.length) onError(errors.join(" "));
-    setProgress(
-      [`Added ${read} of ${files.length} file${files.length > 1 ? "s" : ""} to ${CATEGORY_META[category].label}.`, ...notes].join(" "),
-    );
-    setWorking(false);
+    setBusy(category);
+    setProgress(`Reading ${files.length} file${files.length > 1 ? "s" : ""}…`);
+    try {
+      const { docs, notes, errors, read } = await readUploads(files, category, setProgress);
+      if (docs.length) onAdd(docs);
+      if (errors.length) onError(errors.join(" "));
+      setProgress(
+        [`Added ${read} of ${files.length} file${files.length > 1 ? "s" : ""} to ${CATEGORY_META[category].label}.`, ...notes].join(" "),
+      );
+    } catch (err) {
+      setProgress("");
+      onError(err instanceof Error ? err.message : "Could not read those files.");
+    } finally {
+      setBusy(null);
+    }
   }
 
   return (
@@ -58,7 +67,7 @@ export default function CategoryUploads({ onAdd, onError, disabled }: CategoryUp
           const meta = CATEGORY_META[c];
           const id = `upload-${c}`;
           return (
-            <li key={c} className="rounded-xl border border-white/10 bg-black/25 p-3">
+            <li key={c} aria-busy={busy === c} className="relative rounded-xl border border-white/10 bg-black/25 p-3">
               <label htmlFor={id} className="flex items-center gap-2 text-sm font-semibold">
                 <span aria-hidden="true">{meta.icon}</span> {meta.label}
               </label>
@@ -75,6 +84,12 @@ export default function CategoryUploads({ onAdd, onError, disabled }: CategoryUp
                 onChange={(e) => onFiles(c, e.currentTarget)}
                 className="mt-2 block w-full text-xs file:mr-2 file:rounded-lg file:border-0 file:bg-white/15 file:px-2.5 file:py-1 file:text-white disabled:opacity-50"
               />
+              {busy === c && (
+                <div className="mt-2 flex items-center gap-2 text-xs text-white/80">
+                  <Spinner />
+                  <span>{progress || "Reading…"}</span>
+                </div>
+              )}
               {c === "productivity" && <GithubImport disabled={disabled || working} onImported={(doc) => onAdd([doc])} onError={onError} />}
               <details className="mt-2 text-xs text-white/60">
                 <summary className="cursor-pointer hover:text-white">

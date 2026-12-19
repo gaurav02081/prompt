@@ -4,6 +4,7 @@ import { useId, useState } from "react";
 import { Button } from "@/components/ui";
 import { INPUT_CLASS } from "@/components/workspace/constants";
 import { postJson } from "@/lib/client";
+import Spinner from "./Spinner";
 import type { GithubResult } from "@/lib/githubMap";
 import type { ExtractedDoc, SourceDoc } from "@/lib/types";
 
@@ -64,7 +65,13 @@ export default function GithubImport({ year, onImported, onError, disabled }: Gi
           disabled={disabled || working}
         />
         <Button type="submit" className="shrink-0" disabled={disabled || working || !username.trim()}>
-          {working ? "Importing…" : "Import activity"}
+          {working ? (
+            <span className="inline-flex items-center gap-1.5">
+              <Spinner /> Importing…
+            </span>
+          ) : (
+            "Import activity"
+          )}
         </Button>
       </div>
       <p aria-live="polite" className="min-h-4 text-xs text-white/70">
